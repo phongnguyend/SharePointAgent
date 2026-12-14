@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
 WORKDIR /source
 COPY ["backend/SharePointAgent.Domain/SharePointAgent.Domain.csproj", "backend/SharePointAgent.Domain/"]
 COPY ["backend/SharePointAgent.Application/SharePointAgent.Application.csproj", "backend/SharePointAgent.Application/"]
@@ -10,7 +10,7 @@ COPY . .
 RUN dotnet publish "backend/SharePointAgent.AgentHost/SharePointAgent.AgentHost.csproj" \
     --configuration Release --output /app/publish --no-restore /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS final
 COPY --from=build /usr/share/powershell /usr/share/powershell
 RUN apt-get update && apt-get install -y --no-install-recommends python3 nodejs dnsutils libatomic1 libgsf-1-114 libgmime-3.0-0t64 libcurl4t64 libssl3t64 libsecret-1-0 && rm -rf /var/lib/apt/lists/* \
     && ln -s /usr/share/powershell/pwsh /usr/bin/pwsh

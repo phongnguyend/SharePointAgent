@@ -1,7 +1,7 @@
 # One image for both isolated-execution targets: an Azure Container Apps Dynamic Sessions
 # custom-container pool, and the disk image of an Azure Container Apps sandbox. Build from the
 # repository root:  docker build -f backend/SharePointAgent.SandboxHost/Dockerfile .
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
 WORKDIR /source
 COPY ["backend/SharePointAgent.SandboxHost/SharePointAgent.SandboxHost.csproj", "backend/SharePointAgent.SandboxHost/"]
 RUN dotnet restore "backend/SharePointAgent.SandboxHost/SharePointAgent.SandboxHost.csproj"
@@ -12,7 +12,7 @@ RUN dotnet publish "backend/SharePointAgent.SandboxHost/SharePointAgent.SandboxH
 # Node 22 rather than Ubuntu's Node 18, for module detection: a .js script may use require() or import.
 FROM node:22-bookworm-slim AS node
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS final
 COPY --from=build /usr/share/powershell /usr/share/powershell
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules

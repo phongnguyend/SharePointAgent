@@ -1,6 +1,6 @@
 # DocumentParsers
 
-Standalone .NET 10 libraries for PDF, DOCX, PPTX and XLSX extraction and Markdown conversion.
+Standalone .NET 11 libraries for PDF, DOCX, PPTX and XLSX extraction and Markdown conversion.
 The solution, format libraries, shared library and their test projects live in this directory:
 
 ```text

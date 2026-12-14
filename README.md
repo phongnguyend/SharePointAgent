@@ -1,6 +1,10 @@
 # SharePointAgent
 
-This .NET 10 solution keeps a permission-aware Azure AI Search vector index synchronized with a SharePoint document library.
+This .NET 11 solution keeps a permission-aware Azure AI Search vector index synchronized with a SharePoint document library.
+
+Build with the .NET 11 SDK. CI uses `11.0.x`, and the database migration workflow uses `dotnet-ef` 11.0.0. NuGet references use the latest stable releases checked on November 18, 2026; `Azure.AI.AgentServer.Invocations` and `PdfObjectKit` remain prerelease because they have no stable release.
+
+Container builds use the official .NET 11 SDK and ASP.NET runtime images for Ubuntu 26.04 (`11.0-resolute`). API, AgentHost, and Background install the native dependencies for the MIP SDK. Linux MIP compatibility on Ubuntu 26.04 still requires deployment validation.
 
 ## Components
 
@@ -670,7 +674,7 @@ GitHub Actions runs these workflows on pushes and pull requests affecting their 
 
 | Workflow | Checks | Artifacts |
 | --- | --- | --- |
-| [backend-ci.yml](.github/workflows/backend-ci.yml) | Restore and Release-build the .NET 10 solution, then run backend tests on Ubuntu 24.04 with MIP native dependencies; in parallel, build the `api`, `agenthost`, `background` and `markitdown` container images with Buildx | TRX test results |
+| [backend-ci.yml](.github/workflows/backend-ci.yml) | Restore and Release-build the .NET 11 solution, then run backend tests on Ubuntu 24.04 with MIP native dependencies; in parallel, build the `api`, `agenthost`, `background` and `markitdown` container images with Buildx | TRX test results |
 | [frontend-ci.yml](.github/workflows/frontend-ci.yml) | Install locked dependencies with Node.js 22 and `npm ci`, then type-check and build with Vite | Production `dist` files |
 
 Artifacts are retained for 14 days. These workflows validate builds only; they do not deploy the application. The container images are built but never pushed or loaded, so no registry credentials are needed; layers are cached per image in the GitHub Actions cache. The release workflows build the same Dockerfiles again through `az acr build`.
