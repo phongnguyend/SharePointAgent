@@ -25,6 +25,8 @@ builder.Services.AddJevClient(builder.Configuration);
 builder.Services.AddMicrosoftDecisionClient(builder.Configuration);
 builder.Services.AddWorkspacePlayground();
 builder.Services.AddHttpPlayground();
+builder.Services.AddHttpClient("TextToVideo", client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 // Graph RAG operator endpoints need the graph store even when the chat agent runs in Foundry. Registered
 // with agent access controlled through tool assignment.
@@ -69,6 +71,12 @@ app.MapImagePlaygroundEndpoints();
 app.MapContentSafetyPlaygroundEndpoints();
 
 app.MapSpeechPlaygroundEndpoints();
+
+app.MapLlmPlaygroundEndpoints();
+
+app.MapAiAvatarPlaygroundEndpoints();
+
+app.MapVideoPlaygroundEndpoints();
 
 app.MapDocumentPlaygroundEndpoints();
 

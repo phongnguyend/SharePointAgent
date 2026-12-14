@@ -1,0 +1,6 @@
+{
+  "repo": "Lightricks/LTX-2",
+  "revision": "64f65d09e0b76c96202b5bc09997673184cf9b5d",
+  "format": "original-v1",
+  "components": ["audio_vae", "connectors", "scheduler", "text_encoder", "tokenizer", "transformer", "vae", "vocoder"]
+}

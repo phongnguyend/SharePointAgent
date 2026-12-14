@@ -1,0 +1,78 @@
+name: Release - Text to Video - SelfForcing
+run-name: Release - Text to Video - SelfForcing (${{ inputs.environment }})
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [dev, test]
+        default: dev
+      rebuild:
+        description: Force a rebuild even if the SelfForcing image is unchanged
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deployment-${{ inputs.environment }}-self-forcing
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      VIDEO_MODEL_FOLDER: SelfForcing
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Test service contracts without GPU downloads
+        run: |
+          pip install fastapi==0.115.12 httpx==0.28.1 imageio-ffmpeg==0.6.0
+          python -B -m unittest discover -s backend/TextToVideo/tests
+      - name: Sign in for ACR build
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Build or reuse SelfForcing on ACR
+        id: image
+        env:
+          VIDEO_REBUILD: ${{ inputs.rebuild && 'true' || 'false' }}
+          VIDEO_API_KEY: ${{ secrets.VIDEO_SELF_FORCING_API_KEY }}
+        run: |
+          ./.github/scripts/release-text-to-video.ps1 -EnvironmentName $env:DEPLOY_ENVIRONMENT -Model $env:VIDEO_MODEL_FOLDER -BuildOnly
+      - name: Sign in with fresh OIDC credentials for deployment
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy and test SelfForcing
+        env:
+          RELEASE_IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          VIDEO_API_KEY: ${{ secrets.VIDEO_SELF_FORCING_API_KEY }}
+        run: |
+          ./.github/scripts/release-text-to-video.ps1 -EnvironmentName $env:DEPLOY_ENVIRONMENT -Model $env:VIDEO_MODEL_FOLDER -DeployOnly
+      - name: Remove temporary secret parameters
+        if: always()
+        run: |
+          foreach ($id in @('self-forcing')) {
+            $path = Join-Path $env:RUNNER_TEMP "video-$id.parameters.json"
+            if (Test-Path -LiteralPath $path) {
+              Remove-Item -LiteralPath $path -Force
+            }
+          }

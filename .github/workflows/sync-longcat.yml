@@ -1,0 +1,45 @@
+name: Sync - Text to Video - LongCat
+run-name: Sync - Text to Video - LongCat (${{ inputs.environment }})
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [dev, test]
+        default: dev
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deployment-${{ inputs.environment }}-longcat
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    environment: ${{ inputs.environment }}
+    env:
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      HF_HUB_DOWNLOAD_TIMEOUT: '120'
+      HF_HUB_DISABLE_XET: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install sync dependencies
+        run: |
+          pip install --no-cache-dir azure-storage-file-share==12.21.0 huggingface-hub==0.36.0
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Provision Premium Files and sync LongCat weights
+        shell: pwsh
+        run: ./.github/scripts/release-text-to-video.ps1 -EnvironmentName $env:DEPLOY_ENVIRONMENT -Model LongCat -SyncOnly

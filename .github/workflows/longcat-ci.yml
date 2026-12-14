@@ -1,0 +1,37 @@
+name: CI - Text to Video - LongCat
+on:
+  push:
+    paths: ['backend/TextToVideo/sync_weights.py', '.github/workflows/sync-longcat.yml', 'backend/TextToVideo/LongCat/**', 'backend/TextToVideo/shared/**', 'backend/TextToVideo/tests/**', 'backend/TextToVideo/.dockerignore', 'infra/TextToVideo/LongCat/**', 'infra/TextToVideo/shared/**', '.github/workflows/longcat-ci.yml', '.github/workflows/release-longcat.yml', '.github/workflows/infra-longcat.yml', '.github/workflows/manage-longcat.yml', '.github/scripts/*text-to-video*']
+  pull_request:
+    paths: ['backend/TextToVideo/sync_weights.py', '.github/workflows/sync-longcat.yml', 'backend/TextToVideo/LongCat/**', 'backend/TextToVideo/shared/**', 'backend/TextToVideo/tests/**', 'backend/TextToVideo/.dockerignore', 'infra/TextToVideo/LongCat/**', 'infra/TextToVideo/shared/**', '.github/workflows/longcat-ci.yml', '.github/workflows/release-longcat.yml', '.github/workflows/infra-longcat.yml', '.github/workflows/manage-longcat.yml', '.github/scripts/*text-to-video*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install pillow==11.3.0 scipy==1.15.3 fastapi==0.115.12 httpx==0.28.1 numpy==1.26.4 imageio-ffmpeg==0.6.0 huggingface-hub==0.36.0 azure-storage-file-share==12.21.0
+      - run: python -B -m unittest discover -s backend/TextToVideo/tests
+      - run: python -m compileall -q backend/TextToVideo .github/scripts/smoke-text-to-video.py
+      - run: az bicep build --file infra/TextToVideo/LongCat/main.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/TextToVideo/shared/weights.bicep --stdout > /dev/null
+      - name: Validate deployment script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          foreach ($script in @('release-text-to-video.ps1', 'manage-text-to-video.ps1')) {
+            $null = [System.Management.Automation.Language.Parser]::ParseFile("$env:GITHUB_WORKSPACE/.github/scripts/$script", [ref]$tokens, [ref]$errors)
+            if ($errors.Count) {
+              throw ($errors | Out-String)
+            }
+          }

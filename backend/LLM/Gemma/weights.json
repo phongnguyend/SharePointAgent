@@ -1,0 +1,7 @@
+{
+  "repo": "lmstudio-community/gemma-4-26B-A4B-it-GGUF",
+  "revision": "f6e6747823b2912661935db7e0009287c4838073",
+  "files": {
+    "gemma-4-26B-A4B-it-Q4_K_M.gguf": "e19514d9541344001cb7c8eaf88704b8bf2e5d8f4e9aac12402eed360cffdfc4"
+  }
+}

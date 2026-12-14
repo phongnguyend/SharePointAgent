@@ -1,0 +1,5 @@
+fastapi==0.115.12
+uvicorn==0.34.3
+imageio-ffmpeg==0.6.0
+azure-identity==1.25.1
+azure-storage-blob==12.27.1

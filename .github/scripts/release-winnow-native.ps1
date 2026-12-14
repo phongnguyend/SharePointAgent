@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory)]
     [ValidateSet('dev', 'test')]
-    [string] $EnvironmentName
+    [string] $EnvironmentName,
+    [Parameter(Mandatory)]
+    [ValidateSet('Build', 'Deploy')]
+    [string] $Phase
 )
 
 $Component = 'WinnowNative'
@@ -25,47 +28,56 @@ if ($app.properties.runningStatus -ne 'Running') {
     throw 'Start the service with its Start or Stop workflow before releasing; release does not restart a deliberately stopped app.'
 }
 
-# Hash all build inputs, including source/model pins. Unchanged images can be reused.
-$context = (Resolve-Path -LiteralPath "backend/SystemOne/$Component").Path
-$hash = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
-try {
-    $files = Get-ChildItem -LiteralPath $context -File -Recurse | Where-Object { $_.Extension -ne '.md' -and $_.FullName -notmatch '[/\\]__pycache__[/\\]' } | Sort-Object FullName
-    foreach ($file in $files) {
-        $hash.AppendData([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetRelativePath($context, $file.FullName).Replace('\', '/') + "`n"))
-        $hash.AppendData([IO.File]::ReadAllBytes($file.FullName))
-    }
-    $tag = 'content-' + [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant().Substring(0, 16)
-} finally {
-    $hash.Dispose()
-}
-$image = "$($shared.containerRegistryLoginServer.value)/${id}:$tag"
-$PSNativeCommandUseErrorActionPreference = $false
-$existing = az acr repository show-tags --name $shared.containerRegistryName.value --repository $id --query "[?@=='$tag']" -o tsv 2>$null
-$found = $LASTEXITCODE -eq 0 -and $existing -eq $tag
-$PSNativeCommandUseErrorActionPreference = $true
-if (-not $found -or $env:WINNOW_NATIVE_REBUILD -eq 'true') {
-    $buildArguments = @()
-    $pools = @(az acr agentpool list --registry $shared.containerRegistryName.value -o json | ConvertFrom-Json)
-    $pool = $pools | Where-Object { $_.name -eq 'nativebuild' }
-    if ($pool -and $pool.count -gt 0) {
-        if ($pool.provisioningState -ne 'Succeeded') {
-            throw 'Wait for the nativebuild pool to finish provisioning before releasing.'
-        }
-        $buildArguments = @('--agent-pool', 'nativebuild', '--build-arg', 'BUILD_JOBS=8')
-        Write-Host 'Building on nativebuild (8 vCPU per S3 agent).'
-    } else {
-        Write-Host 'No running nativebuild pool; using the default ACR builder.'
-    }
-    # All compiler work and model downloads happen on ACR, never local Docker or the runner.
-    Push-Location -LiteralPath $context
+if ($Phase -eq 'Build') {
+    # Hash all build inputs, including source/model pins. Unchanged images can be reused.
+    $context = (Resolve-Path -LiteralPath "backend/SystemOne/$Component").Path
+    $hash = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
     try {
-        az acr build --registry $shared.containerRegistryName.value --platform linux/amd64 --timeout 10800 `
-            --image "${id}:$tag" @buildArguments --file Dockerfile .
+        $files = Get-ChildItem -LiteralPath $context -File -Recurse | Where-Object { $_.Extension -ne '.md' -and $_.FullName -notmatch '[/\\]__pycache__[/\\]' } | Sort-Object FullName
+        foreach ($file in $files) {
+            $hash.AppendData([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetRelativePath($context, $file.FullName).Replace('\', '/') + "`n"))
+            $hash.AppendData([IO.File]::ReadAllBytes($file.FullName))
+        }
+        $tag = 'content-' + [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant().Substring(0, 16)
     } finally {
-        Pop-Location
+        $hash.Dispose()
     }
-} else {
-    Write-Host "Reusing $image."
+    $image = "$($shared.containerRegistryLoginServer.value)/${id}:$tag"
+    $PSNativeCommandUseErrorActionPreference = $false
+    $existing = az acr repository show-tags --name $shared.containerRegistryName.value --repository $id --query "[?@=='$tag']" -o tsv 2>$null
+    $found = $LASTEXITCODE -eq 0 -and $existing -eq $tag
+    $PSNativeCommandUseErrorActionPreference = $true
+    if (-not $found -or $env:WINNOW_NATIVE_REBUILD -eq 'true') {
+        $buildArguments = @()
+        $pools = @(az acr agentpool list --registry $shared.containerRegistryName.value -o json | ConvertFrom-Json)
+        $pool = $pools | Where-Object { $_.name -eq 'nativebuild' }
+        if ($pool -and $pool.count -gt 0) {
+            if ($pool.provisioningState -ne 'Succeeded') {
+                throw 'Wait for the nativebuild pool to finish provisioning before releasing.'
+            }
+            $buildArguments = @('--agent-pool', 'nativebuild', '--build-arg', 'BUILD_JOBS=8')
+            Write-Host 'Building on nativebuild (8 vCPU per S3 agent).'
+        } else {
+            Write-Host 'No running nativebuild pool; using the default ACR builder.'
+        }
+        # All compiler work and model downloads happen on ACR, never local Docker or the runner.
+        Push-Location -LiteralPath $context
+        try {
+            az acr build --registry $shared.containerRegistryName.value --platform linux/amd64 --timeout 10800 `
+                --image "${id}:$tag" @buildArguments --file Dockerfile .
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "Reusing $image."
+    }
+    "tag=$tag" >> $env:GITHUB_OUTPUT
+    return
+}
+
+$tag = $env:RELEASE_IMAGE_TAG
+if ($tag -cnotmatch '^content-[a-f0-9]{16}$') {
+    throw 'Missing or invalid image tag from the build step.'
 }
 # Deploy by immutable image digest, including when a content tag is explicitly rebuilt.
 $digest = az acr repository show --name $shared.containerRegistryName.value --image "${id}:$tag" --query digest -o tsv

@@ -1,0 +1,14 @@
+**
+!shared/
+!shared/*.py
+!shared/requirements.txt
+!Kokoro/
+!Kokoro/engine.py
+!Kokoro/weights.json
+!Kokoro/requirements.txt
+!Kokoro/Dockerfile
+!KittenTTS/
+!KittenTTS/engine.py
+!KittenTTS/weights.json
+!KittenTTS/requirements.txt
+!KittenTTS/Dockerfile

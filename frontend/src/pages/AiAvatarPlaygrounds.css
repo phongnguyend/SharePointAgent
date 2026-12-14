@@ -1,0 +1,13 @@
+.ai-avatar-fields, .avatar-preview {
+  border: 0;
+  margin: 0;
+  padding: 16px;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.ai-avatar-fields label { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.ai-avatar-fields :is(select, input, textarea) { width: 100%; min-width: 0; }
+.ai-avatar-fields textarea { padding: 12px; resize: vertical; }
+.avatar-preview canvas { width: 100%; height: 380px; border-radius: 10px; background: radial-gradient(ellipse at 46% 38%, #e9f4ff, #90aecb 90%); }
+.avatar-preview audio { width: 100%; }

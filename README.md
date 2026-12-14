@@ -4,6 +4,7 @@ This .NET 10 solution keeps a permission-aware Azure AI Search vector index sync
 
 ## Components
 
+- [Text to video](backend/TextToVideo/README.md) provides admin playgrounds for Wan21 MP4 generation, SelfForcing live frame streaming, and LTX2 video with generated stereo audio. Each model has independent Docker, Bicep, CI, release, infrastructure, and management workflows.
 - `SharePointAgent.Api` exposes `POST /api/sharepoint/webhook`, completes Microsoft Graph's validation handshake, validates `clientState`, and publishes change signals to an Azure Service Bus topic. It also serves search, state, and checkpoint management endpoints for the front end.
 - `frontend` is a React and Vite app for viewing the worker's SQL Server state and running the three retrieval strategies against the index. See [frontend/README.md](frontend/README.md).
 - `SharePointAgent.Background` consumes a topic subscription. It follows the Microsoft Graph drive delta feed and, for each file the feed returns, compares it against the metadata recorded for the last indexing run in SQL Server: an unchanged file is left alone, a renamed or re-shared file has its metadata refreshed in place, and only a file whose content actually changed is downloaded, extracted, chunked, embedded, and replaced. Deleted files have all chunks removed. Two more hosted services run alongside it: one creates the Graph subscription and renews it before expiration (`SharePoint:SubscriptionRenewalEnabled` to turn it off), and one runs the same delta synchronization every `Processor:ScheduledSyncMinutes` (5 by default, `ScheduledSyncEnabled` to turn it off) so missed notifications still get picked up. Either trigger can run without the other: disable the subscription to poll only, or disable the schedule to react only to notifications. All three triggers — notification, schedule, and startup sync — are serialized, so only one delta pass runs at a time.
@@ -700,6 +701,16 @@ Principals are resolved server-side from the user ID and cached for 10 minutes; 
 **Omitting `userId` searches the whole index with no security filter.** The endpoints require Entra sign-in, but `userId` remains an operator-selected filter rather than the signed-in identity. A per-user portal would additionally need server-derived user IDs, ownership checks, and document authorization on every read/write path; the current UI is for assigned, trusted operators.
 
 SharePoint site groups (`siteGroup:`/`siteUser:` principals) are not Entra groups and cannot be expanded from directory membership, so grants made only through a site group are not matched. Validate the permission model against your SharePoint inheritance and group-expansion requirements before production use.
+
+## Managing Container Apps
+
+Select the service's **Manage** workflow and the target environment. Use **stop** to keep model weights for a later start.
+
+**deactivate** deletes the dedicated Azure Files share named `weights` before stopping Wan21, SelfForcing, LTX2, LongCat, MuseTalk, Gemma or Audio2Face3D. This removes all checkpoint versions in the share, even if the app is already stopped. Allow active jobs to finish first. If the share is already absent, the workflow still stops the app. If deletion fails, check the workflow logs before retrying. If the stop fails after deletion, rerun **deactivate**.
+
+To restore a model, run its **Sync** workflow in the same environment to recreate and populate the share, then **Manage > start**. If the deployed revision uses a different weights version, run **Release** to deploy the synced version. The storage account and container images are retained.
+
+For Background, MarkItDown, PageIndex, Ollaya, Laya Native, Winnow Native, Kokoro and KittenTTS, **deactivate** stops the app only. These services have no dedicated Azure Files share. Blob containers are retained.
 
 ## Operational behavior
 

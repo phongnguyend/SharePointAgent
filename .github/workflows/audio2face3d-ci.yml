@@ -1,0 +1,47 @@
+name: CI - AI Avatar - Audio2Face-3D
+on:
+  push:
+    paths: ['backend/AIAvatar/Audio2Face3D/**', 'infra/AIAvatar/Audio2Face3D/**', 'infra/Models/**', '.github/scripts/*-model.py', '.github/scripts/*-ai-avatar.ps1', '.github/scripts/inference-build.ps1', 'backend/TextToVideo/sync_weights.py', '.github/workflows/*audio2face3d*.yml']
+  pull_request:
+    paths: ['backend/AIAvatar/Audio2Face3D/**', 'infra/AIAvatar/Audio2Face3D/**', 'infra/Models/**', '.github/scripts/*-model.py', '.github/scripts/*-ai-avatar.ps1', '.github/scripts/inference-build.ps1', 'backend/TextToVideo/sync_weights.py', '.github/workflows/*audio2face3d*.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -B .github/scripts/check-model.py backend/AIAvatar/Audio2Face3D
+      - run: python -m compileall -q backend/AIAvatar/Audio2Face3D .github/scripts/smoke-model.py .github/scripts/sync-model.py
+      - run: docker build -t inference-test backend/AIAvatar/Audio2Face3D
+      - run: az bicep build --file infra/AIAvatar/Audio2Face3D/main.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/Models/weights.bicep --stdout > /dev/null
+      - name: Check CPU inference with NVIDIA weights
+        env:
+          MODEL_ID: audio2face3d
+          MODEL_ENDPOINT: http://127.0.0.1:8000
+        run: |
+          python .github/scripts/check-model.py backend/AIAvatar/Audio2Face3D "$RUNNER_TEMP/weights"
+          export MODEL_API_KEY="$(openssl rand -hex 32)"
+          docker run -d --name avatar -p 127.0.0.1:8000:8000 -e MODEL_API_KEY -v "$RUNNER_TEMP/weights:/models:ro" inference-test
+          trap 'docker logs avatar' EXIT
+          curl --fail --retry 16 --retry-delay 5 --retry-all-errors "$MODEL_ENDPOINT/health"
+          python .github/scripts/smoke-model.py
+      - name: Validate deployment script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          foreach ($script in @('inference-build.ps1', 'release-ai-avatar.ps1', 'manage-ai-avatar.ps1')) {
+            $null = [System.Management.Automation.Language.Parser]::ParseFile("$env:GITHUB_WORKSPACE/.github/scripts/$script", [ref]$tokens, [ref]$errors)
+            if ($errors.Count) {
+              throw ($errors | Out-String)
+            }
+          }

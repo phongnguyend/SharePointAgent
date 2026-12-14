@@ -131,6 +131,15 @@ jobs:
         run: |
           & ./.github/scripts/release-container-app.ps1 -Component Api
         env:
+          VIDEO_LONGCAT_API_KEY: ${{ secrets.VIDEO_LONGCAT_API_KEY }}
+          VIDEO_MUSETALK_API_KEY: ${{ secrets.VIDEO_MUSETALK_API_KEY }}
+          VIDEO_LTX2_API_KEY: ${{ secrets.VIDEO_LTX2_API_KEY }}
+          LLM_GEMMA_API_KEY: ${{ secrets.LLM_GEMMA_API_KEY }}
+          AIAVATAR_AUDIO2FACE3D_API_KEY: ${{ secrets.AIAVATAR_AUDIO2FACE3D_API_KEY }}
+          TTS_KOKORO_API_KEY: ${{ secrets.TTS_KOKORO_API_KEY }}
+          TTS_KITTENTTS_API_KEY: ${{ secrets.TTS_KITTENTTS_API_KEY }}
+          VIDEO_WAN21_API_KEY: ${{ secrets.VIDEO_WAN21_API_KEY }}
+          VIDEO_SELF_FORCING_API_KEY: ${{ secrets.VIDEO_SELF_FORCING_API_KEY }}
           SHAREPOINT_CLIENT_SECRET: ${{ secrets.SHAREPOINT_CLIENT_SECRET }}
           SHAREPOINT_CLIENT_STATE: ${{ secrets.SHAREPOINT_CLIENT_STATE }}
           MARKITDOWN_API_KEY: ${{ secrets.MARKITDOWN_API_KEY }}

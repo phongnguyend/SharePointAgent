@@ -1,5 +1,5 @@
-name: Report - Current Capacity
-run-name: Report - Current Capacity (${{ inputs.environment }})
+name: Report - Capacity
+run-name: Report - Capacity (${{ inputs.environment }})
 'on':
   workflow_dispatch:
     inputs:

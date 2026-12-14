@@ -83,6 +83,48 @@ if ($Component -eq 'Api') {
   } else {
     $apiEnvironment += @{ name = 'WinnowNative__ApiKey'; value = '' }
   }
+  foreach ($inferenceModel in @(
+    @{ Id = 'llm-gemma'; Prefix = 'LLM__Gemma'; Key = $env:LLM_GEMMA_API_KEY },
+    @{ Id = 'ai-avatar-audio2face3d'; Prefix = 'AIAvatar__Audio2Face3D'; Key = $env:AIAVATAR_AUDIO2FACE3D_API_KEY }
+  )) {
+    $secret = "model-$($inferenceModel.Id)-key"
+    $apiEnvironment += @{ name = "$($inferenceModel.Prefix)__Endpoint"; value = (Get-OptionalDeploymentOutput $inferenceModel.Id 'endpoint') }
+    if (-not [string]::IsNullOrWhiteSpace($inferenceModel.Key)) {
+      $apiEnvironment += @{ name = "$($inferenceModel.Prefix)__ApiKey"; secretRef = $secret }
+      $secrets += @{ name = $secret; value = $inferenceModel.Key }
+    } else {
+      $apiEnvironment += @{ name = "$($inferenceModel.Prefix)__ApiKey"; value = '' }
+    }
+  }
+  foreach ($speechModel in @(
+    @{ Id = 'kokoro'; Section = 'Kokoro'; Key = $env:TTS_KOKORO_API_KEY },
+    @{ Id = 'kittentts'; Section = 'KittenTTS'; Key = $env:TTS_KITTENTTS_API_KEY }
+  )) {
+    $prefix = "TextToSpeech__$($speechModel.Section)"
+    $secret = "tts-$($speechModel.Id)-api-key"
+    $apiEnvironment += @{ name = "${prefix}__Endpoint"; value = (Get-OptionalDeploymentOutput "tts-$($speechModel.Id)" 'endpoint') }
+    if (-not [string]::IsNullOrWhiteSpace($speechModel.Key)) {
+      $apiEnvironment += @{ name = "${prefix}__ApiKey"; secretRef = $secret }
+      $secrets += @{ name = $secret; value = $speechModel.Key }
+    } else {
+      $apiEnvironment += @{ name = "${prefix}__ApiKey"; value = '' }
+    }
+  }
+  foreach ($videoModel in @(
+    @{ Id = 'longcat'; Section = 'LongCat'; Key = $env:VIDEO_LONGCAT_API_KEY },
+    @{ Id = 'musetalk'; Section = 'MuseTalk'; Key = $env:VIDEO_MUSETALK_API_KEY },
+    @{ Id = 'ltx2'; Section = 'LTX2'; Key = $env:VIDEO_LTX2_API_KEY },
+    @{ Id = 'wan21'; Section = 'Wan21'; Key = $env:VIDEO_WAN21_API_KEY },
+    @{ Id = 'self-forcing'; Section = 'SelfForcing'; Key = $env:VIDEO_SELF_FORCING_API_KEY }
+  )) {
+    $apiEnvironment += @{ name = "TextToVideo__$($videoModel.Section)__Endpoint"; value = (Get-OptionalDeploymentOutput "video-$($videoModel.Id)" 'endpoint') }
+    if (-not [string]::IsNullOrWhiteSpace($videoModel.Key)) {
+      $apiEnvironment += @{ name = "TextToVideo__$($videoModel.Section)__ApiKey"; secretRef = "video-$($videoModel.Id)-api-key" }
+      $secrets += @{ name = "video-$($videoModel.Id)-api-key"; value = $videoModel.Key }
+    } else {
+      $apiEnvironment += @{ name = "TextToVideo__$($videoModel.Section)__ApiKey"; value = '' }
+    }
+  }
   $apiEnvironment += @{ name = 'LayaNative__Endpoint'; value = (Get-OptionalDeploymentOutput 'layanative' 'layanativeEndpoint') }
   if (-not [string]::IsNullOrWhiteSpace($env:LAYA_NATIVE_API_KEY)) {
     $apiEnvironment += @{ name = 'LayaNative__ApiKey'; secretRef = 'layanative-api-key' }

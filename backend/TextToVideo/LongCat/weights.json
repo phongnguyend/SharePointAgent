@@ -1,0 +1,40 @@
+{
+  "repo": "meituan-longcat/LongCat-Video-Avatar-1.6",
+  "revision": "acfc628244201fc53fb6fe8a8903c5bac9bdf68f",
+  "format": "bf16-v1",
+  "files": [
+    "base_model/config.json",
+    "base_model/diffusion_pytorch_model.safetensors.index.json",
+    "base_model/diffusion_pytorch_model-00001-of-00006.safetensors",
+    "base_model/diffusion_pytorch_model-00002-of-00006.safetensors",
+    "base_model/diffusion_pytorch_model-00003-of-00006.safetensors",
+    "base_model/diffusion_pytorch_model-00004-of-00006.safetensors",
+    "base_model/diffusion_pytorch_model-00005-of-00006.safetensors",
+    "base_model/diffusion_pytorch_model-00006-of-00006.safetensors",
+    "scheduler/scheduler_config.json",
+    "loraA/lora.safetensors",
+    "loraB/lora.safetensors",
+    "whisper-large-v3/config.json",
+    "whisper-large-v3/preprocessor_config.json",
+    "whisper-large-v3/model.safetensors"
+  ],
+  "base": {
+    "repo": "meituan-longcat/LongCat-Video",
+    "revision": "03b55529b1d1d4045f5fbe14d65c8c6e8116b278",
+    "files": [
+      "text_encoder/config.json",
+      "text_encoder/model.safetensors.index.json",
+      "text_encoder/model-00001-of-00005.safetensors",
+      "text_encoder/model-00002-of-00005.safetensors",
+      "text_encoder/model-00003-of-00005.safetensors",
+      "text_encoder/model-00004-of-00005.safetensors",
+      "text_encoder/model-00005-of-00005.safetensors",
+      "tokenizer/spiece.model",
+      "tokenizer/tokenizer.json",
+      "tokenizer/special_tokens_map.json",
+      "tokenizer/tokenizer_config.json",
+      "vae/config.json",
+      "vae/diffusion_pytorch_model.safetensors"
+    ]
+  }
+}

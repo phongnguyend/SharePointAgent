@@ -1,3 +1,9 @@
+param(
+  [Parameter(Mandatory)]
+  [ValidateSet('Build', 'Deploy')]
+  [string] $Phase
+)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/container-apps.ps1"
@@ -12,41 +18,53 @@ if (-not $ollayaOutputs.ollayaContainerAppName.value) {
 $name = $ollayaOutputs.ollayaContainerAppName.value
 $endpoint = $ollayaOutputs.ollayaEndpoint.value.TrimEnd('/')
 
-# The tag is a hash of what goes into the image: the build files (not the docs) and the model name.
-# ACR Tasks keeps no layer cache between runs, so an unchanged image would otherwise be rebuilt from
-# scratch on every release: an 8 GB model download and a 10 GB push, about eight minutes.
-$hash = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
-$context = (Resolve-Path -LiteralPath backend/SystemOne/Ollaya).Path
-$files = Get-ChildItem -LiteralPath $context -File -Recurse | Where-Object { $_.Extension -ne '.md' } | Sort-Object FullName
-foreach ($file in $files) {
-  $hash.AppendData([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetRelativePath($context, $file.FullName).Replace('\', '/') + "`n"))
-  $hash.AppendData([IO.File]::ReadAllBytes($file.FullName))
-}
-$hash.AppendData([Text.Encoding]::UTF8.GetBytes("model=$env:OLLAYA_MODEL"))
-$tag = 'content-' + [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant().Substring(0, 16)
-$image = "$($shared.containerRegistryLoginServer.value)/ollaya:$tag"
-
-# The repository does not exist before the first release, which makes this lookup fail; treat that as "not built".
-$PSNativeCommandUseErrorActionPreference = $false
-$existing = az acr repository show-tags --name $shared.containerRegistryName.value --repository ollaya --query "[?@=='$tag']" -o tsv 2>$null
-$found = $LASTEXITCODE -eq 0 -and $existing -eq $tag
-$PSNativeCommandUseErrorActionPreference = $true
-
-# The hash cannot see the Ollaya registry republishing the same model name, so a rebuild can be forced.
-if ($found -and $env:OLLAYA_REBUILD -ne 'true') {
-  Write-Host "$image already exists; skipping the build."
-  $built = 'reused'
-} else {
-  # The model is baked into the image, so this pulls about 8 GB inside ACR Tasks rather than on the runner.
-  Push-Location backend/SystemOne/Ollaya
-  try {
-    az acr build --registry $shared.containerRegistryName.value --platform linux/amd64 --no-logs --timeout 7200 `
-      --image "ollaya:$tag" --build-arg "OLLAYA_MODEL=$env:OLLAYA_MODEL" --file Dockerfile .
-  } finally {
-    Pop-Location
+if ($Phase -eq 'Build') {
+  # The tag is a hash of what goes into the image: the build files (not the docs) and the model name.
+  # ACR Tasks keeps no layer cache between runs, so an unchanged image would otherwise be rebuilt from
+  # scratch on every release: an 8 GB model download and a 10 GB push, about eight minutes.
+  $hash = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+  $context = (Resolve-Path -LiteralPath backend/SystemOne/Ollaya).Path
+  $files = Get-ChildItem -LiteralPath $context -File -Recurse | Where-Object { $_.Extension -ne '.md' } | Sort-Object FullName
+  foreach ($file in $files) {
+    $hash.AppendData([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetRelativePath($context, $file.FullName).Replace('\', '/') + "`n"))
+    $hash.AppendData([IO.File]::ReadAllBytes($file.FullName))
   }
-  $built = 'built'
+  $hash.AppendData([Text.Encoding]::UTF8.GetBytes("model=$env:OLLAYA_MODEL"))
+  $tag = 'content-' + [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant().Substring(0, 16)
+  $image = "$($shared.containerRegistryLoginServer.value)/ollaya:$tag"
+
+  # The repository does not exist before the first release, which makes this lookup fail; treat that as "not built".
+  $PSNativeCommandUseErrorActionPreference = $false
+  $existing = az acr repository show-tags --name $shared.containerRegistryName.value --repository ollaya --query "[?@=='$tag']" -o tsv 2>$null
+  $found = $LASTEXITCODE -eq 0 -and $existing -eq $tag
+  $PSNativeCommandUseErrorActionPreference = $true
+
+  # The hash cannot see the Ollaya registry republishing the same model name, so a rebuild can be forced.
+  if ($found -and $env:OLLAYA_REBUILD -ne 'true') {
+    Write-Host "$image already exists; skipping the build."
+    $built = 'reused'
+  } else {
+    # The model is baked into the image, so this pulls about 8 GB inside ACR Tasks rather than on the runner.
+    Push-Location backend/SystemOne/Ollaya
+    try {
+      az acr build --registry $shared.containerRegistryName.value --platform linux/amd64 --no-logs --timeout 7200 `
+        --image "ollaya:$tag" --build-arg "OLLAYA_MODEL=$env:OLLAYA_MODEL" --file Dockerfile .
+    } finally {
+      Pop-Location
+    }
+    $built = 'built'
+  }
+  "tag=$tag" >> $env:GITHUB_OUTPUT
+  "status=$built" >> $env:GITHUB_OUTPUT
+  return
 }
+
+$tag = $env:RELEASE_IMAGE_TAG
+if ($tag -cnotmatch '^content-[a-f0-9]{16}$') {
+  throw 'Missing or invalid image tag from the build step.'
+}
+$built = $env:RELEASE_BUILD_STATUS
+$image = "$($shared.containerRegistryLoginServer.value)/ollaya:$tag"
 
 # Merge Patch replaces arrays whole, so the container and secret lists are edited and sent back in full.
 $app = az containerapp show --resource-group $env:RESOURCE_GROUP --name $name -o json | ConvertFrom-Json -AsHashtable

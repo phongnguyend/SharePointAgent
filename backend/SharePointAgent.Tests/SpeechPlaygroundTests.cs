@@ -77,6 +77,40 @@ public sealed class SpeechPlaygroundTests
         Assert.False(service.Configured);
     }
 
+    [Theory]
+    [InlineData(401, true, "Cognitive Services Speech User")]
+    [InlineData(403, false, "API key")]
+    [InlineData(429, true, "throttled")]
+    [InlineData(404, true, "endpoint")]
+    public async Task ReportsSafeSpeechDiagnostics(int status, bool managedIdentity, string expected)
+    {
+        using var http = new HttpClient(new FailureHandler(status));
+        var credential = Substitute.For<TokenCredential>();
+        credential.GetTokenAsync(Arg.Any<TokenRequestContext>(), Arg.Any<CancellationToken>())
+            .Returns(new AccessToken("test-token", DateTimeOffset.UtcNow.AddHours(1)));
+        var service = new SpeechPlaygroundService(http, credential, Options.Create(new SpeechOptions
+        {
+            Endpoint = "https://speech.example/", ResourceId = "/resource", UseManagedIdentity = managedIdentity, ApiKey = "secret"
+        }));
+        var error = await Assert.ThrowsAsync<SpeechServiceException>(() => service.GetVoicesAsync(default));
+        Assert.Contains($"voice listing failed (HTTP {status})", error.Message);
+        Assert.Contains(expected, error.Message);
+        Assert.DoesNotContain("private", error.Message);
+        Assert.DoesNotContain("secret", error.Message);
+        Assert.DoesNotContain("test-token", error.Message);
+    }
+
+    private sealed class FailureHandler(int status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+            {
+                Content = new StringContent("private provider response")
+            });
+        }
+    }
+
     private sealed class Handler(bool managedIdentity, string outputFormat) : HttpMessageHandler
     {
         public int Calls { get; private set; }

@@ -4,7 +4,7 @@ param(
     [string] $EnvironmentName,
 
     [Parameter(Mandatory)]
-    [ValidateSet('start', 'stop')]
+    [ValidateSet('start', 'stop', 'deactivate')]
     [string] $Action,
 
     [Parameter(Mandatory)]
@@ -60,6 +60,11 @@ if ([string]::IsNullOrWhiteSpace($appId)) {
 
 $appUrl = "https://management.azure.com$appId"
 $apiVersion = '2025-01-01'
+$operation = $Action
+if ($Action -eq 'deactivate') {
+    Write-Host "$Component has no dedicated Azure Files share. Stopping the app without deleting storage."
+    $operation = 'stop'
+}
 $desiredStatus = if ($Action -eq 'start') {
     'Running'
 } else {
@@ -89,8 +94,8 @@ while ($true) {
     }
     # Let any existing transition finish before submitting an opposite action.
     if (-not $requested -and $status -ne 'Progressing') {
-        Write-Host "Requesting $Action for $appName in $ResourceGroup."
-        az rest --method post --url "$appUrl/$Action`?api-version=$apiVersion" --output none
+        Write-Host "Requesting $operation for $appName in $ResourceGroup."
+        az rest --method post --url "$appUrl/$operation`?api-version=$apiVersion" --output none
         $requested = $true
     }
     Start-Sleep -Seconds 10

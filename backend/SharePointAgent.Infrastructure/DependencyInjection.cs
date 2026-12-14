@@ -367,6 +367,12 @@ public static class DependencyInjection
         services.Configure<SpeechOptions>(configuration.GetSection("Speech"));
         services.AddHttpClient("Speech", client => client.Timeout = TimeSpan.FromSeconds(120))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.Configure<SharePointAgent.Application.TextToSpeechOptions>(configuration.GetSection("TextToSpeech"));
+        services.AddHttpClient<SelfHostedSpeechService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(220);
+            client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddTransient(sp => new SpeechPlaygroundService(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient("Speech"), new DefaultAzureCredential(),
             sp.GetRequiredService<IOptions<SpeechOptions>>()));
@@ -407,6 +413,18 @@ public static class DependencyInjection
                 ? new AzureOpenAIClient(new Uri(options.Endpoint), CreateDefaultAzureCredential())
                 : new AzureOpenAIClient(new Uri(options.Endpoint), new AzureKeyCredential(options.ApiKey!));
         });
+        services.TryAddSingleton<GraphChatUsageRecorder>();
+        services.AddTransient<IVideoDirector, VideoDirector>();
+        services.AddKeyedSingleton<IVideoDirector>("gemma", (sp, _) =>
+            LlmEndpoint.CreateGemmaDirector(sp.GetRequiredService<IConfiguration>()));
+        services.AddHttpClient("LlmPlayground", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient("AiAvatarPlayground", client =>
+        {
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+        })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddTransient<AttachmentImageService>();
         AddImageExtractor(services);
         services.AddTransient<AttachmentPdfService>();

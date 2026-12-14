@@ -1,0 +1,9 @@
+{
+  "repo": "gdhe17/Self-Forcing",
+  "revision": "2f8b779212da279d212c22a509b66ad6552f350e",
+  "format": "original-v1",
+  "base": {
+    "repo": "Wan-AI/Wan2.1-T2V-1.3B",
+    "revision": "37ec512624d61f7aa208f7ea8140a131f93afc9a"
+  }
+}

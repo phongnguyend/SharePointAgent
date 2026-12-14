@@ -1,0 +1,12 @@
+.llm-fields {
+  border: 0;
+  margin: 0;
+  padding: 16px;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.llm-fields label { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.llm-fields :is(select, input, textarea) { width: 100%; min-width: 0; }
+.llm-fields textarea { padding: 12px; resize: vertical; }
+.llm-answer { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; line-height: 1.6; max-height: 60vh; overflow: auto; }

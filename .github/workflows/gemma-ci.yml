@@ -1,0 +1,36 @@
+name: CI - LLM - Gemma
+on:
+  push:
+    paths: ['backend/LLM/Gemma/**', 'infra/LLM/Gemma/**', 'infra/Models/**', '.github/scripts/*-model.py', '.github/scripts/*-llm.ps1', '.github/scripts/inference-build.ps1', 'backend/TextToVideo/sync_weights.py', '.github/workflows/*gemma*.yml']
+  pull_request:
+    paths: ['backend/LLM/Gemma/**', 'infra/LLM/Gemma/**', 'infra/Models/**', '.github/scripts/*-model.py', '.github/scripts/*-llm.ps1', '.github/scripts/inference-build.ps1', 'backend/TextToVideo/sync_weights.py', '.github/workflows/*gemma*.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -B .github/scripts/check-model.py backend/LLM/Gemma
+      - run: python -m compileall -q backend/LLM/Gemma .github/scripts/smoke-model.py .github/scripts/sync-model.py
+      - run: docker build -t inference-test backend/LLM/Gemma
+      - run: az bicep build --file infra/LLM/Gemma/main.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/Models/weights.bicep --stdout > /dev/null
+      - name: Validate deployment script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          foreach ($script in @('inference-build.ps1', 'release-llm.ps1', 'manage-llm.ps1')) {
+            $null = [System.Management.Automation.Language.Parser]::ParseFile("$env:GITHUB_WORKSPACE/.github/scripts/$script", [ref]$tokens, [ref]$errors)
+            if ($errors.Count) {
+              throw ($errors | Out-String)
+            }
+          }

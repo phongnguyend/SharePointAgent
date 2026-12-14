@@ -1,0 +1,16 @@
+{
+  "repo": "TMElyralab/MuseTalk",
+  "revision": "b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975",
+  "format": "v15-fp16",
+  "files": ["musetalkV15/musetalk.json", "musetalkV15/unet.pth", "LICENSE.txt", "NOTICE"],
+  "vae": {
+    "repo": "stabilityai/sd-vae-ft-mse",
+    "revision": "31f26fdeee1355a5c34592e401dd41e45d25a493",
+    "files": ["config.json", "diffusion_pytorch_model.safetensors"]
+  },
+  "whisper": {
+    "repo": "openai/whisper-tiny",
+    "revision": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+    "files": ["config.json", "preprocessor_config.json", "model.safetensors"]
+  }
+}

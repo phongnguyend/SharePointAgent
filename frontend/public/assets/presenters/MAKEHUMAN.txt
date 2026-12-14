@@ -1,0 +1,13 @@
+makehuman-female.glb and makehuman-male.glb
+
+These custom MakeHuman profiles use CC0 1.0 assets from MakeHuman and MPFB2,
+exported with HumanForge 0.9.0 using its v0.5.0 data pack. The female suit
+is MargaretToigo's Double-breasted suit (CC0 1.0). The base meshes, rigs,
+facial targets, skin, eyes, hair and remaining clothes are CC0 system assets.
+
+https://creativecommons.org/publicdomain/zero/1.0/
+https://github.com/makehumancommunity/mpfb2
+https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md
+http://www.makehumancommunity.org/node/1742
+
+The separate Microsoft license in LICENSE covers female.glb and male.glb.

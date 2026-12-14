@@ -1,0 +1,9 @@
+{
+  "repo": "nvidia/Audio2Face-3D-v2.3.1-Claire",
+  "revision": "a46eafb067adfdd7cc8f5c7941586b309004561c",
+  "files": {
+    "network.onnx": "6bb7a3a3c22491960e71a14742891e0d7205d7c80414aebe326cad82fd6867c3",
+    "model_data.npz": "4c2205365533790add8219170b9505960e31d2fca82708f2e3db31c5ccf092a4",
+    "bs_skin.npz": "cc94a937af9438f007b811b3f686015d7e96fc0ce964974905e130724ff1c4db"
+  }
+}

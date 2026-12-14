@@ -34,8 +34,7 @@ permissions:
   id-token: write
 
 concurrency:
-  # Avoid waiting on the caller's environment lock during a combined release.
-  group: ${{ inputs.orchestrated && format('release-ollaya-{0}-{1}', github.run_id, github.run_attempt) || format('deployment-{0}', inputs.environment) }}
+  group: deployment-${{ inputs.environment }}-ollaya
   cancel-in-progress: false
 
 jobs:
@@ -83,10 +82,21 @@ jobs:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Build, release, and smoke-test Ollaya
+      - name: Build or reuse ACR image
+        id: image
+        run: ./.github/scripts/release-ollaya.ps1 -Phase Build
+      - name: Refresh Azure OIDC credentials before deployment
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy and smoke-test
         env:
+          RELEASE_IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          RELEASE_BUILD_STATUS: ${{ steps.image.outputs.status }}
           OLLAYA_API_KEY: ${{ secrets.OLLAYA_API_KEY }}
-        run: ./.github/scripts/release-ollaya.ps1
+        run: ./.github/scripts/release-ollaya.ps1 -Phase Deploy
       - name: Remove temporary request file
         if: always()
         run: |

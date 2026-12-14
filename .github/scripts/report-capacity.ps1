@@ -16,6 +16,28 @@ if ([string]::IsNullOrWhiteSpace($ResourceGroup)) {
     $ResourceGroup = "rg-$($settings.workloadName.value)-$EnvironmentName"
 }
 . "$PSScriptRoot/deployment-outputs.ps1"
+. "$PSScriptRoot/model-weights-share.ps1"
+
+function Get-WeightsCapacityRow($Model, $Storage) {
+    $account = $Storage.storageAccountName.value
+    if (!$account) {
+        return "| $Model | Not deployed | - | - |"
+    }
+    try {
+        $share = Get-ModelWeightsShare -ResourceGroup $ResourceGroup -Account $account
+        $quota = if (!$share) {
+            'Share absent'
+        } elseif ($share.shareQuota) {
+            $share.shareQuota
+        } else {
+            $share.properties.shareQuota
+        }
+    } catch {
+        $quota = 'Read failed'
+    }
+    return "| $Model | $(Cell $account) | $(Cell $Storage.storageLocation.value) | $(Cell $quota) |"
+}
+
 # Select only resource names and the project URL; deployment outputs can contain credentials.
 function Get-AppNames($Deployment) {
     $PSNativeCommandUseErrorActionPreference = $false
@@ -46,19 +68,26 @@ if ($LASTEXITCODE -ne 0) {
     $project = ''
 }
 $PSNativeCommandUseErrorActionPreference = $true
-# System One services, Dynamic Sessions, and Sandboxes have optional templates, so a missing
-# deployment is reported as not deployed rather than as an error.
-$ollaya = Get-OptionalDeploymentOutput 'ollaya' 'ollayaContainerAppName' $ResourceGroup $EnvironmentName
-$winnowNative = Get-OptionalDeploymentOutput 'winnownative' 'winnownativeContainerAppName' $ResourceGroup $EnvironmentName
-$layaNative = Get-OptionalDeploymentOutput 'layanative' 'layanativeContainerAppName' $ResourceGroup $EnvironmentName
+# Each optional app has an independent deployment.
+$optionalApps = [ordered]@{
+    Ollaya = Get-OptionalDeploymentOutput 'ollaya' 'ollayaContainerAppName' $ResourceGroup $EnvironmentName
+    'Winnow Native' = Get-OptionalDeploymentOutput 'winnownative' 'winnownativeContainerAppName' $ResourceGroup $EnvironmentName
+    'Laya Native' = Get-OptionalDeploymentOutput 'layanative' 'layanativeContainerAppName' $ResourceGroup $EnvironmentName
+    LongCat = Get-OptionalDeploymentOutput 'video-longcat' 'containerAppName' $ResourceGroup $EnvironmentName
+    MuseTalk = Get-OptionalDeploymentOutput 'video-musetalk' 'containerAppName' $ResourceGroup $EnvironmentName
+    LTX2 = Get-OptionalDeploymentOutput 'video-ltx2' 'containerAppName' $ResourceGroup $EnvironmentName
+    Gemma = Get-OptionalDeploymentOutput 'llm-gemma' 'containerAppName' $ResourceGroup $EnvironmentName
+    'Audio2Face-3D' = Get-OptionalDeploymentOutput 'ai-avatar-audio2face3d' 'containerAppName' $ResourceGroup $EnvironmentName
+    Kokoro = Get-OptionalDeploymentOutput 'tts-kokoro' 'containerAppName' $ResourceGroup $EnvironmentName
+    KittenTTS = Get-OptionalDeploymentOutput 'tts-kittentts' 'containerAppName' $ResourceGroup $EnvironmentName
+    Wan21 = Get-OptionalDeploymentOutput 'video-wan21' 'containerAppName' $ResourceGroup $EnvironmentName
+    'Self Forcing' = Get-OptionalDeploymentOutput 'video-self-forcing' 'containerAppName' $ResourceGroup $EnvironmentName
+}
 $outputs = [pscustomobject]@{
     Api = $apps.Api
     Background = $apps.Background
     MarkItDown = $apps.MarkItDown
     PageIndex = $apps.PageIndex
-    Ollaya = $ollaya
-    'Winnow Native' = $winnowNative
-    'Laya Native' = $layaNative
     project = $project
 }
 $lines = [Collections.Generic.List[string]]::new()
@@ -128,18 +157,44 @@ try {
     $lines.Add('| Read failed | - | - | - | - | - | - |')
 }
 $lines.Add('')
+$lines.Add('## Premium Files for video weights')
+$lines.Add('')
+$lines.Add('Stopping a GPU app retains its share. Deactivate deletes the active weights share before stopping the app.')
+$lines.Add('')
+$lines.Add('| Model | Storage account | Region | Provisioned GiB |')
+$lines.Add('| --- | --- | --- | --- |')
+$weightStores = [ordered]@{ Wan21 = 'wan21'; SelfForcing = 'self-forcing'; LTX2 = 'ltx2'; LongCat = 'longcat'; MuseTalk = 'musetalk' }
+foreach ($model in $weightStores.Keys) {
+    $storage = Get-OptionalDeploymentOutputs "video-$($weightStores[$model])-weights" $ResourceGroup $EnvironmentName
+    $lines.Add((Get-WeightsCapacityRow $model $storage))
+}
+$lines.Add('')
+$lines.Add('## Standard Azure Files for LLM and avatar weights')
+$lines.Add('')
+$lines.Add('| Model | Storage account | Region | Share quota GiB |')
+$lines.Add('| --- | --- | --- | --- |')
+$inferenceStores = [ordered]@{ Gemma = 'llm-gemma'; 'Audio2Face-3D' = 'ai-avatar-audio2face3d' }
+foreach ($model in $inferenceStores.Keys) {
+    $storage = Get-OptionalDeploymentOutputs "$($inferenceStores[$model])-weights" $ResourceGroup $EnvironmentName
+    $lines.Add((Get-WeightsCapacityRow $model $storage))
+}
+$lines.Add('')
 $lines.Add('## Container Apps')
 $lines.Add('')
 $lines.Add('Active revision configuration is shown below. CPU and memory are per container per replica; replica limits are per revision, not current replica counts. A stopped app retains its configuration.')
 $lines.Add('')
 $lines.Add('| Service | App / state | Active revision | Container | vCPU | Memory | Min replicas | Max replicas |')
 $lines.Add('| --- | --- | --- | --- | --- | --- | --- | --- |')
-foreach ($component in @('Api', 'Background', 'MarkItDown', 'PageIndex', 'Ollaya', 'Winnow Native', 'Laya Native')) {
+foreach ($component in (@('Api', 'Background', 'MarkItDown', 'PageIndex') + $optionalApps.Keys)) {
     try {
-        $name = $outputs.$component
-        if ($component -in @('Ollaya', 'Winnow Native', 'Laya Native') -and [string]::IsNullOrWhiteSpace($name)) {
-            $lines.Add("| $component | Not deployed | - | - | - | - | - | - |")
-            continue
+        if ($optionalApps.Contains($component)) {
+            $name = $optionalApps[$component]
+            if ([string]::IsNullOrWhiteSpace($name)) {
+                $lines.Add("| $component | Not deployed | - | - | - | - | - | - |")
+                continue
+            }
+        } else {
+            $name = $outputs.$component
         }
         if ([string]::IsNullOrWhiteSpace($name)) {
             $errors.Add("$component is not in the container-apps-$EnvironmentName or infra-$EnvironmentName deployment outputs. Run Deploy Container Apps infrastructure.")

@@ -1,0 +1,48 @@
+name: CI - Text to Speech - Kokoro
+on:
+  push:
+    paths: ['.github/workflows/sync-kokoro.yml', 'backend/TextToSpeech/Kokoro/**', 'backend/TextToSpeech/shared/**', 'backend/TextToSpeech/tests/**', 'backend/TextToSpeech/.dockerignore', 'infra/TextToSpeech/Kokoro/**', 'infra/TextToSpeech/shared/**', '.github/workflows/kokoro-ci.yml', '.github/workflows/release-kokoro.yml', '.github/workflows/infra-kokoro.yml', '.github/workflows/manage-kokoro.yml', '.github/scripts/*text-to-speech*']
+  pull_request:
+    paths: ['.github/workflows/sync-kokoro.yml', 'backend/TextToSpeech/Kokoro/**', 'backend/TextToSpeech/shared/**', 'backend/TextToSpeech/tests/**', 'backend/TextToSpeech/.dockerignore', 'infra/TextToSpeech/Kokoro/**', 'infra/TextToSpeech/shared/**', '.github/workflows/kokoro-ci.yml', '.github/workflows/release-kokoro.yml', '.github/workflows/infra-kokoro.yml', '.github/workflows/manage-kokoro.yml', '.github/scripts/*text-to-speech*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install fastapi==0.115.12 httpx==0.28.1 imageio-ffmpeg==0.6.0
+      - name: Build and smoke test the CPU container
+        env:
+          TTS_MODEL_ID: kokoro
+          TTS_ENDPOINT: http://127.0.0.1:8000
+        run: |
+          docker build -t speech-test -f backend/TextToSpeech/Kokoro/Dockerfile backend/TextToSpeech
+          python backend/TextToSpeech/shared/weights.py backend/TextToSpeech/Kokoro/weights.json "$RUNNER_TEMP/weights"
+          export TTS_API_KEY="$(openssl rand -hex 32)"
+          docker run -d --name speech -p 127.0.0.1:8000:8000 -e TTS_API_KEY -v "$RUNNER_TEMP/weights:/tmp/weights:ro" speech-test
+          trap 'docker logs speech' EXIT
+          curl --fail --retry 12 --retry-delay 5 --retry-all-errors "$TTS_ENDPOINT/health"
+          python .github/scripts/smoke-text-to-speech.py
+      - run: python -B -m unittest discover -s backend/TextToSpeech/tests
+      - run: python -m compileall -q backend/TextToSpeech .github/scripts/smoke-text-to-speech.py
+      - run: az bicep build --file infra/TextToSpeech/Kokoro/main.bicep --stdout > /dev/null
+      - run: az bicep build --file infra/TextToSpeech/shared/weights.bicep --stdout > /dev/null
+      - name: Validate deployment script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          foreach ($script in @('release-text-to-speech.ps1', 'manage-text-to-speech.ps1')) {
+            $null = [System.Management.Automation.Language.Parser]::ParseFile("$env:GITHUB_WORKSPACE/.github/scripts/$script", [ref]$tokens, [ref]$errors)
+            if ($errors.Count) {
+              throw ($errors | Out-String)
+            }
+          }

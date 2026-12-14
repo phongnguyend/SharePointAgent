@@ -21,7 +21,7 @@ public sealed class SpeechPlaygroundService(HttpClient http, TokenCredential cre
     {
         using var request = await CreateRequestAsync(HttpMethod.Get, "tts/cognitiveservices/voices/list", ct);
         using var response = await http.SendAsync(request, ct);
-        EnsureSuccess(response);
+        EnsureSuccess(response, "voice listing");
         return await response.Content.ReadFromJsonAsync<SpeechVoice[]>(ct) ?? [];
     }
 
@@ -56,7 +56,7 @@ public sealed class SpeechPlaygroundService(HttpClient http, TokenCredential cre
         request.Headers.Add("X-Microsoft-OutputFormat", format == "mp3" ? "audio-24khz-48kbitrate-mono-mp3" : "riff-24khz-16bit-mono-pcm");
         request.Content = new StringContent(ssml.ToString(), Encoding.UTF8, "application/ssml+xml");
         using var response = await http.SendAsync(request, ct);
-        EnsureSuccess(response);
+        EnsureSuccess(response, "synthesis");
         return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
@@ -84,13 +84,27 @@ public sealed class SpeechPlaygroundService(HttpClient http, TokenCredential cre
         return request;
     }
 
-    private static void EnsureSuccess(HttpResponseMessage response)
+    private void EnsureSuccess(HttpResponseMessage response, string operation)
     {
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Azure Speech request failed (HTTP {(int)response.StatusCode}). Check the resource configuration, Speech roles, and quota.", null, response.StatusCode);
+            var advice = (int)response.StatusCode switch
+            {
+                401 or 403 when options.Value.UseManagedIdentity =>
+                    "Check the API identity and Cognitive Services Speech User role on this Speech resource. New role assignments can take several minutes.",
+                401 or 403 => "Check that the Speech API key matches the endpoint and key access is enabled.",
+                404 => "Check the Speech resource endpoint.",
+                429 => "Speech requests are being throttled. Retry later or check your quota.",
+                400 => "Check the selected voice, text and audio format.",
+                _ => "Retry later or check the Speech resource status."
+            };
+            throw new SpeechServiceException(response.StatusCode, $"Azure Speech {operation} failed (HTTP {(int)response.StatusCode}). {advice}");
         }
     }
 }
+
+// Only locally constructed diagnostics may be returned to the playground.
+public sealed class SpeechServiceException(System.Net.HttpStatusCode status, string message)
+    : HttpRequestException(message, null, status);
 
 public sealed record SpeechVoice(string ShortName, string DisplayName, string Locale, string Gender);

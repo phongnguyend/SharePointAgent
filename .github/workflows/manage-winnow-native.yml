@@ -1,4 +1,4 @@
-name: Start or Stop - System One - Winnow Native
+name: Manage - System One - Winnow Native
 run-name: ${{ inputs.action }} - System One - Winnow Native (${{ inputs.environment }})
 'on':
   workflow_dispatch:
@@ -12,19 +12,19 @@ run-name: ${{ inputs.action }} - System One - Winnow Native (${{ inputs.environm
           - test
         default: dev
       action:
-        description: WinnowNative Container App action
+        description: WinnowNative action (deactivate stops the app only, no Azure Files share)
         required: true
         type: choice
         options:
           - start
           - stop
+          - deactivate
         default: start
 permissions:
   contents: read
   id-token: write
 concurrency:
-  # Serialize with infrastructure and application releases for this environment.
-  group: deployment-${{ inputs.environment }}
+  group: deployment-${{ inputs.environment }}-winnow-native
   cancel-in-progress: false
 jobs:
   winnownative:
@@ -49,7 +49,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       # Stopped, the app runs no replicas and uses no inference compute, and requests cannot wake it.
-      - name: Start or stop WinnowNative
+      - name: Manage WinnowNative
         run: |
           & ./.github/scripts/manage-winnow-native.ps1 `
             -EnvironmentName $env:DEPLOY_ENVIRONMENT `

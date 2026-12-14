@@ -1,0 +1,27 @@
+.presenter-test .video-fields {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  grid-template-rows: none;
+  align-content: start;
+}
+.presenter-test audio {
+  width: 100%;
+  height: 38px;
+}
+.presenter-test summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.presenter-test details {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.presenter-test details textarea {
+  margin: 10px 0;
+}
+.presenter-test .video-stage select {
+  width: 100%;
+  min-width: 0;
+}

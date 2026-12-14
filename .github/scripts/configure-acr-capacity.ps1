@@ -35,10 +35,13 @@ $before = az acr show --resource-group $ResourceGroup --name $name --query sku.n
 $poolName = 'nativebuild'
 $pools = @(az acr agentpool list --registry $name --resource-group $ResourceGroup -o json | ConvertFrom-Json)
 $pool = $pools | Where-Object { $_.name -eq $poolName }
-$runs = @(az acr task list-runs --registry $name --resource-group $ResourceGroup `
-    --query "[?status=='Running' || status=='Queued' || status=='Started']" -o json | ConvertFrom-Json)
-if ($runs.Count -gt 0) {
-    throw 'Wait for active or queued ACR builds to finish before changing registry or pool capacity.'
+$runs = az acr task list-runs --registry $name --resource-group $ResourceGroup `
+    --query "[?status=='Running' || status=='Queued' || status=='Started'].{runId:runId,status:status}" -o json | ConvertFrom-Json
+if ($runs) {
+    $blockingRuns = foreach ($run in $runs) {
+        "$($run.runId) ($($run.status))"
+    }
+    throw "No capacity changes made. Wait for these ACR runs in $name to finish, then retry the workflow: $($blockingRuns -join ', ')."
 }
 if ($Sku -ne 'Premium') {
     if (@($pools | Where-Object { $_.name -ne $poolName }).Count -gt 0) {

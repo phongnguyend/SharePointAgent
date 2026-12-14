@@ -13,7 +13,7 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: deployment-${{ inputs.environment }}
+  group: deployment-${{ inputs.environment }}-laya-native
   cancel-in-progress: false
 jobs:
   deploy:

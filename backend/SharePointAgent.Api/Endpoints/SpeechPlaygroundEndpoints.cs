@@ -34,9 +34,13 @@ public static class SpeechPlaygroundEndpoints
             {
                 return Results.Conflict(new { error = "Azure Speech authentication failed. Check the server's Azure credentials." });
             }
+            catch (SpeechServiceException exception)
+            {
+                return Results.Json(new { error = exception.Message }, statusCode: 502);
+            }
             catch (HttpRequestException)
             {
-                return Results.Json(new { error = "Azure Speech request failed. Check the resource, Speech roles, and quota." }, statusCode: 502);
+                return Results.Json(new { error = "Could not reach the speech service. Check the endpoint and network access." }, statusCode: 502);
             }
             catch (OperationCanceledException) when (!context.HttpContext.RequestAborted.IsCancellationRequested)
             {
@@ -44,8 +48,15 @@ public static class SpeechPlaygroundEndpoints
             }
         });
 
-        group.MapGet("/options", async (HttpContext context, CancellationToken ct) =>
+        group.MapGet("/options", async (HttpContext context, string? model, CancellationToken ct) =>
         {
+            if (model is not (null or "azure"))
+            {
+                var hosted = context.RequestServices.GetRequiredService<SelfHostedSpeechService>();
+                var configured = hosted.Configured(model);
+                return Results.Ok(new { configured, maxCharacters = SpeechPlaygroundService.MaxCharacters,
+                    voices = configured ? SelfHostedSpeechService.Voices(model) : [] });
+            }
             var service = context.RequestServices.GetRequiredService<SpeechPlaygroundService>();
             return Results.Ok(new { configured = service.Configured, maxCharacters = SpeechPlaygroundService.MaxCharacters,
                 voices = service.Configured ? await service.GetVoicesAsync(ct) : [] });
@@ -53,8 +64,11 @@ public static class SpeechPlaygroundEndpoints
 
         group.MapPost("", async (HttpContext context, SynthesisRequest request, CancellationToken ct) =>
         {
-            var service = context.RequestServices.GetRequiredService<SpeechPlaygroundService>();
-            var audio = await service.SynthesizeAsync(request.Text, request.Voice, request.Format, ct);
+            var audio = request.Voice?.Contains(':') == true
+                ? await context.RequestServices.GetRequiredService<SelfHostedSpeechService>()
+                    .SynthesizeAsync(request.Text, request.Voice, request.Format, ct)
+                : await context.RequestServices.GetRequiredService<SpeechPlaygroundService>()
+                    .SynthesizeAsync(request.Text, request.Voice, request.Format, ct);
             return Results.File(audio, request.Format == "wav" ? "audio/wav" : "audio/mpeg", $"speech.{request.Format}");
         }).WithMetadata(new RequestSizeLimitAttribute(64 * 1024));
     }

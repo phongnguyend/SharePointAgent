@@ -10,6 +10,9 @@
 | [Ollaya](SystemOne/Ollaya/main.bicep) | `ollaya-<environment>` | Ollaya's own GPU environment and app |
 | [Winnow Native](SystemOne/WinnowNative/README.md) | `winnownative-<environment>` | Native Winnow E4B server and its T4 environment |
 | [Laya Native](SystemOne/LayaNative/README.md) | `layanative-<environment>` | Native Laya server and its CPU consumption environment |
+| [Wan21](TextToVideo/README.md) | `video-wan21-<environment>` | Wan 2.1 video model and its A100 environment |
+| [LTX2](TextToVideo/README.md) | `video-ltx2-<environment>` | LTX-2 audio and video generation and its A100 environment |
+| [SelfForcing](TextToVideo/README.md) | `video-self-forcing-<environment>` | Streaming video model and its A100 environment |
 
 Use this guide in deployment order, or jump to an operational task:
 
@@ -209,7 +212,7 @@ Then deploy [ContainerApps/main.bicep](ContainerApps/main.bicep) with `infra/Con
 
 Configure `API_IMAGE`, `BACKGROUND_IMAGE` and `MARKITDOWN_IMAGE` in the selected GitHub environment using the [GitHub settings table](#github-environment-settings). Set all three to existing application images, preferably immutable tags or digests in this environment's ACR. **Deploy Container Apps infrastructure** automatically enables application runtime settings, ports and health checks and reads the application secrets from the same GitHub environment. SQL migrations and runtime database grants must already exist; infrastructure does not run them. Partial image configuration is rejected.
 
-Leave all three variables unset for the default hello images. Re-running **Deploy Container Apps infrastructure** with them unset resets ACA apps to hello images; **Deploy infrastructure** does not touch the apps. Component release workflows build and deploy new images independently and do not update these GitHub variables; set them to the desired release references before the next Container Apps infrastructure run. All deployment workflows share an environment concurrency group. AgentHost is published by Release - AgentHost and is not controlled by these ACA image variables.
+Leave all three variables unset for the default hello images. Re-running **Deploy Container Apps infrastructure** with them unset resets ACA apps to hello images; **Deploy infrastructure** does not touch the apps. Component release workflows build and deploy new images independently and do not update these GitHub variables; set them to the desired release references before the next Container Apps infrastructure run. AgentHost is published by Release - AgentHost and is not controlled by these ACA image variables.
 The Container Apps infrastructure workflow currently accepts image variables for API, Background, and MarkItDown only. It does not supply PageIndex's image or credentials. Run **Release - PageIndex** after Container Apps infrastructure updates to restore its API image and settings; the three image variables above do not preserve PageIndex. For a direct Bicep deployment, see [PageIndex API](#pageindex-api).
 
 ### Release services
@@ -222,7 +225,13 @@ The local API and hosted AgentHost must share the Azure SQL database. Apply data
 
 Use **Actions → Release services → Run workflow** to select `dev` or `test`, the branch or tag, and any combination of service checkboxes. All checkboxes start unchecked; select at least one. The workflow reuses the component releases at the same commit, preserving GitHub environment secrets and approval rules. Individual workflows also remain available.
 
-Selected components run sequentially: Database migrations → MarkItDown → PageIndex → Ollaya → Dynamic Sessions → Sandboxes → AgentHost → API → Background → Frontend. Unselected components are skipped, while a failure or cancellation prevents later releases. Include required migrations when releasing dependent code. Review each selected job's result; completed deployments are not rolled back if a later component fails. The combined workflow holds the environment deployment lock for the entire batch, preventing standalone releases or infrastructure deployments from overlapping it.
+Selected components run sequentially: Database migrations → MarkItDown → PageIndex → Ollaya → Dynamic Sessions → Sandboxes → AgentHost → API → Background → Frontend. Unselected components are skipped, while a failure or cancellation prevents later releases. Include required migrations when releasing dependent code. Review each selected job's result; completed deployments are not rolled back if a later component fails. The combined workflow holds the shared environment lock for the entire batch. Its Ollaya step also takes the Ollaya lock, just like a manual Ollaya release.
+
+### Model deployment concurrency
+
+Ollaya, Winnow Native, Laya Native, Wan21, SelfForcing and LTX2 each use a separate GitHub Actions concurrency group per environment. Infrastructure, release and management operations for the same model share that group. For example, Wan21 and SelfForcing can deploy together in `dev`, while a Wan21 stop operation waits for the Wan21 release.
+
+Shared infrastructure and ACR capacity workflows retain the environment lock. Model workflows can run during those operations, so finish shared infrastructure and capacity changes before starting model builds. The ACR capacity workflow checks for active and queued builds before making changes.
 
 | Workflow | Responsibility |
 | --- | --- |
@@ -572,7 +581,7 @@ For AgentHost, inspect the hosted agent version and routing in Foundry, then tes
 
 ### Start or stop MarkItDown, PageIndex, and Ollaya
 
-Open **Actions → Start or Stop - MarkItDown** or **Actions → Start or Stop - PageIndex**,
+Open **Actions → Manage - MarkItDown** or **Actions → Manage - PageIndex**,
 select **Run workflow**, choose `dev` or `test`, and choose `start` or `stop`.
 Run infrastructure and the corresponding service release first.
 
@@ -591,13 +600,13 @@ After starting, use **Admin → Service health** to check API connectivity and
 container logs to investigate failures. The workflow confirms Azure running state,
 not application readiness. No images are rebuilt by these workflows.
 
-**Start or Stop - System One - Ollaya** ([manage-ollaya.yml](../.github/workflows/manage-ollaya.yml)) works the same way, using the same script, but reads `ollayaContainerAppName` from the `ollaya-<environment>` deployment. Run **Deploy - System One - Ollaya Infrastructure** first.
+**Manage - System One - Ollaya** ([manage-ollaya.yml](../.github/workflows/manage-ollaya.yml)) works the same way, using the same script, but reads `ollayaContainerAppName` from the `ollaya-<environment>` deployment. Run **Deploy - System One - Ollaya Infrastructure** first.
 
 With `minReplicas` 0, Ollaya already scales to zero when idle and bills no GPU time, but any request wakes it: a GPU replica then starts, about two minutes of pulling and loading, and stays up for the scale-down cooldown (300 seconds by default) after the last request. That includes the **Admin → Service health** check of `GET /`, so leaving that page on automatic refresh keeps a T4 running. Stopping the app removes its replicas and keeps requests from waking it, which makes it the way to guarantee no GPU charges; calls to Ollaya fail until it is started again. A stopped app still incurs its share of the registry (the Basic tier, plus storage for the 10 GB images) and of Log Analytics ingestion; the Ollaya environment itself has no standing charge, because it has no dedicated workload profiles.
 
 ### Start or stop Background
 
-Open **Actions → Start or Stop - Background → Run workflow**, select `dev` or
+Open **Actions → Manage - Background → Run workflow**, select `dev` or
 `test`, and choose `start` or `stop`. The [workflow](../.github/workflows/manage-background.yml)
 resolves the Background Container App from the `container-apps-<environment>` deployment's
 `workerContainerAppName` output. Run **Deploy Container Apps infrastructure** and **Release
@@ -642,8 +651,9 @@ the `nativebuild` S3 pool (8 vCPU / 16 GiB per agent). `Premium` with count `0` 
 an existing pool; `Basic` or `Standard` requires count `0` and removes `nativebuild`
 before downgrading. Other pools are never deleted. Active or queued builds block changes.
 Dedicated pools are preview and billed while allocated, including idle time.
-Winnow releases automatically use an active `nativebuild` pool with eight compilation
-jobs, or the default ACR builder when the pool is absent or paused. Two agents allow
+Winnow Native, Wan21, SelfForcing, and LTX2 releases use an active `nativebuild`
+pool or the default ACR builder when the pool is absent or paused. Capacity stays
+under manual control. Winnow Native sets eight compilation jobs. Two agents allow
 concurrent builds; they do not give a single build sixteen CPUs. Shared infrastructure redeployment
 restores the tier in `infra/main.bicep` (currently `Basic`).
 
@@ -659,11 +669,13 @@ resources and publishes a table in the job summary:
   capacity, instance count, and CPU/memory per instance. Zero instances is shown as
   paused; an empty pool list is reported normally. The shared default builder is not
   a dedicated pool. The identity also needs agent-pool read access.
-- API, Background, MarkItDown, PageIndex, Ollaya, Winnow Native, and Laya Native: app state, active revisions,
-  CPU/memory per container per replica, and configured minimum/maximum replicas.
+- The Container Apps table covers API, Background, MarkItDown, PageIndex, Ollaya,
+  Winnow Native, Laya Native, Wan21, Self Forcing, and LTX2. It shows app state, active
+  revisions, CPU and memory per container per replica, and configured replica limits.
   System One apps come from the `ollaya-<environment>`, `winnownative-<environment>`,
-  and `layanative-<environment>` deployments. Each is listed as not deployed,
-  rather than failing the report, when its deployment is absent.
+  and `layanative-<environment>` deployments. Video apps come from
+  `video-wan21-<environment>`, `video-self-forcing-<environment>`, and `video-ltx2-<environment>`.
+  Missing System One and video deployments appear as **Not deployed**.
 - Dynamic Sessions: pool state, CPU/memory per session, ready and maximum
   sessions, cooldown, and egress.
 - Sandboxes: sandbox group state and region, the API's `AgentWorkspace__DefaultMode`,

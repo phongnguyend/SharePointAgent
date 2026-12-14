@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BrainCircuit, Image, ListTree, FileText, ShieldCheck, Mic, Network, Globe } from 'lucide-react'
+import { Bot, UserRound, BrainCircuit, Image, ListTree, FileText, ShieldCheck, Mic, Network, Globe, Video } from 'lucide-react'
 import HttpPlaygroundPage from './HttpPlaygroundPage'
 import KnowledgeGraphPlaygroundsPage from './KnowledgeGraphPlaygroundsPage'
 import DecisionMakingPlaygroundPage from './DecisionMakingPlaygroundPage'
@@ -9,13 +9,19 @@ import DocumentPlaygroundsPage, { isDocumentPlaygroundProvider } from './Documen
 import WorkspacePlaygroundsPage from './WorkspacePlaygroundsPage'
 import ContentSafetyPlaygroundPage from './ContentSafetyPlaygroundPage'
 import VoicePlaygroundsPage from './VoicePlaygroundsPage'
+import LlmPlaygrounds from './LlmPlaygrounds'
+import AiAvatarPlaygrounds from './AiAvatarPlaygrounds'
+import VideoPlaygroundsPage from './VideoPlaygroundsPage'
 
 const providers = [
   { key: 'decision-making', label: 'Decision Making', Icon: BrainCircuit },
+  { key: 'llm', label: 'LLM', Icon: Bot },
   { key: 'knowledge-graph', label: 'Knowledge Graph', Icon: Network },
   { key: 'image', label: 'Image', Icon: Image },
   { key: 'content-safety', label: 'Content Safety', Icon: ShieldCheck },
   { key: 'voice', label: 'Voice', Icon: Mic },
+  { key: 'video', label: 'Video', Icon: Video },
+  { key: 'ai-avatar', label: 'AI Avatar', Icon: UserRound },
   { key: 'document', label: 'Document', Icon: FileText },
   { key: 'workspace', label: 'Workspace', Icon: ListTree },
   { key: 'http', label: 'HTTP', Icon: Globe },
@@ -69,9 +75,12 @@ export default function PlaygroundsPage() {
     {providers.map(({ key }) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`}
       aria-labelledby={`${id}-${key}`} hidden={selected !== key}>
       {key === 'knowledge-graph' ? <KnowledgeGraphPlaygroundsPage />
+        : key === 'llm' ? <LlmPlaygrounds active={selected === key} />
+        : key === 'ai-avatar' ? <AiAvatarPlaygrounds active={selected === key} />
         : key === 'http' ? <HttpPlaygroundPage />
         : key === 'content-safety' ? <ContentSafetyPlaygroundPage active={selected === key} />
         : key === 'voice' ? <VoicePlaygroundsPage active={selected === key} />
+        : key === 'video' ? <VideoPlaygroundsPage active={selected === key} />
         : key === 'workspace'
         ? <WorkspacePlaygroundsPage active={selected === key} />
         : key === 'image'

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { PlaygroundRequestTabs, type PlaygroundRequestTab } from '../components/PlaygroundRequestTabs'
 import { Download, Play, RefreshCw, RotateCcw, Square, Volume2 } from 'lucide-react'
-import { getSpeechOptions, synthesizeSpeech, type SpeechOptions } from '../api/speechPlaygroundClient'
+import { getSpeechOptions, synthesizeSpeech, type SpeechModel, type SpeechOptions } from '../api/speechPlaygroundClient'
 import { ErrorBanner } from '../components/ui'
 
-export default function TextToSpeechPlaygroundPage({ active }: { active: boolean }) {
-  return <PlaygroundRequestTabs label="Text to speech" active={active}>
-    {tab => <TextToSpeechRequest tab={tab} />}
+const labels = { azure: 'Text to speech', kokoro: 'Kokoro', kittentts: 'KittenTTS' }
+
+export default function TextToSpeechPlaygroundPage({ active, model }: { active: boolean; model: SpeechModel }) {
+  return <PlaygroundRequestTabs label={labels[model]} active={active}>
+    {tab => <TextToSpeechRequest model={model} tab={tab} />}
   </PlaygroundRequestTabs>
 }
 
-function TextToSpeechRequest({ tab }: { tab: PlaygroundRequestTab }) {
+function TextToSpeechRequest({ tab, model }: { tab: PlaygroundRequestTab; model: SpeechModel }) {
   const { active, id, onSummary } = tab
   const [options, setOptions] = useState<SpeechOptions | null>(null)
   const [retry, setRetry] = useState(0)
@@ -34,7 +36,7 @@ function TextToSpeechRequest({ tab }: { tab: PlaygroundRequestTab }) {
     }
     const controller = new AbortController()
     setError('')
-    void getSpeechOptions(controller.signal).then(value => {
+    void getSpeechOptions(controller.signal, model).then(value => {
       setOptions(value)
       setVoice(current => value.voices.some(item => item.shortName === current) ? current : value.voices.find(item => item.locale === 'en-US')?.shortName ?? value.voices[0]?.shortName ?? '')
     }).catch(cause => {
@@ -43,7 +45,7 @@ function TextToSpeechRequest({ tab }: { tab: PlaygroundRequestTab }) {
       }
     })
     return () => controller.abort()
-  }, [active, retry])
+  }, [active, retry, model])
   useEffect(() => {
     if (!result) {
       setPreview('')
@@ -69,7 +71,7 @@ function TextToSpeechRequest({ tab }: { tab: PlaygroundRequestTab }) {
         setResult({ blob, format })
       }
     } catch (cause) {
-      setError(controller.signal.aborted ? 'Request cancelled. Azure may already have processed it.'
+      setError(controller.signal.aborted ? 'Request cancelled. The service may already have processed it.'
         : cause instanceof Error ? cause.message : 'Speech synthesis failed.')
     } finally {
       request.current = null
@@ -79,17 +81,20 @@ function TextToSpeechRequest({ tab }: { tab: PlaygroundRequestTab }) {
 
   return <section className="card speech-playground">
     <div className="card-head decision-toolbar">
-      <h2><Volume2 size={18} />Text to speech</h2>
+      <h2><Volume2 size={18} />{labels[model]}</h2>
       {tab.headerActions}
     </div>
     <div className="card-body stack">
-      <p className="decision-description">Generate speech with Azure AI Speech. Text and audio are not saved by this app. Azure usage charges apply; audio is limited to 10 minutes.</p>
+      <p className="decision-description">{model === 'azure'
+        ? 'Generate speech with Azure AI Speech. Azure usage charges apply. Audio is limited to 10 minutes.'
+        : model === 'kokoro' ? 'Self-hosted Kokoro · American and British English · 24 kHz'
+          : 'Self-hosted KittenTTS Mini · Eight American English voices · 24 kHz'}</p>
       <div className="playground-request-boundary">
         {tab.tabBar}
         <div className="stack playground-request-content" role="tabpanel" id={tab.panelId} aria-labelledby={tab.tabId}>
           {error && <ErrorBanner message={error} />}
           {!options && !error && <p role="status">Loading voices…</p>}
-          {options && !options.configured && <p role="status">Configure the Speech endpoint and credentials on the server to begin.</p>}
+          {options && !options.configured && <p role="status">Configure the {model === 'azure' ? 'Azure Speech' : labels[model]} endpoint and credentials on the server to begin.</p>}
           <div className="speech-playground-settings">
             <label>Voice<select value={voice} disabled={running || !options?.voices.length} onChange={event => setVoice(event.target.value)}>
               {!options?.voices.length && <option value="">No voices available</option>}
