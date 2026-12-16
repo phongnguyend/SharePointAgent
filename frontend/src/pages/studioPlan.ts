@@ -1,3 +1,4 @@
+import type { ScreenComposition } from './dynamicScreens'
 import { request } from '../api/http'
 import { getSpeechOptions, type SpeechOptions } from '../api/speechPlaygroundClient'
 import { speechFrames, screenFps } from './screenTiming'
@@ -7,12 +8,11 @@ export type StudioScreen = {
   title: string
   showPresenter?: boolean
   seconds: number
-  layout: 'hero' | 'cards' | 'comparison'
-  items: { label: string; value: string }[]
+  composition: ScreenComposition
   narration: string
   visualPrompt: string
 }
-export type StudioMetadata = StudioScreen & { project: string; voice: string; autoVoice?: string; customDuration?: boolean; locale?: string }
+export type StudioMetadata = StudioScreen & { project: string; planMs?: number; voice: string; autoVoice?: string; customDuration?: boolean; locale?: string }
 type Plan = { title: string; locale: string; scenes: StudioScreen[] }
 
 export function studioFrames(model: string) {
@@ -107,8 +107,17 @@ export async function timelineVoice(scenes: Scene[], selection: string, signal: 
 }
 
 export async function planVideo(prompt: string, engine: string, signal: AbortSignal, director = 'azure') {
+  const started = performance.now()
   const plan = await request<Plan>('/api/admin/video-playground/studio/plan', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, engine, director }),
   })
-  return storyboard(plan, engine, '')
+  if (plan.scenes.some(scene => !scene.composition?.blocks?.length)) {
+    throw new Error('The director returned an outdated storyboard. Update the API and plan scenes again.')
+  }
+  const scenes = storyboard(plan, engine, '')
+  const planMs = performance.now() - started
+  for (const scene of scenes) {
+    scene.studio!.planMs = planMs
+  }
+  return scenes
 }

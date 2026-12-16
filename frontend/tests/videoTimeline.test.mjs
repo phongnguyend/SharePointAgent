@@ -371,6 +371,7 @@ test('voice timing replaces estimates in either direction before rendering', asy
   }
   const save = async next => snapshots.push(next.map(s => s.settings.frames))
   const timed = await prepareScreens(scenes, 'UK', signal, generate, save)
+  assert.ok(timed.every(scene => scene.speech.generationMs >= 0))
   assert.deepEqual(snapshots, [[48, 90], [48, 169]])
   assert.equal(speechFrames(120000), 168)
   assert.deepEqual(timed.map(s => s.studio.seconds), [10, 3])
@@ -479,7 +480,9 @@ test('Studio maps a single plan to supported durations and keeps screen content 
   const plan = {
     title: 'Overview',
     scenes: [23, 48].map(seconds => ({
-      seconds, showPresenter: seconds === 48, title: 'Savings', layout: 'cards', items: [{ label: 'Balance', value: 'GBP 94,218' }],
+      seconds, showPresenter: seconds === 48, title: 'Savings', composition: {
+        theme: 'ocean', reveal: 'sequence', blocks: [{ kind: 'metric', row: 1, weight: 1, label: 'Balance', value: 'GBP 94,218' }],
+      },
       narration: 'Your balance', visualPrompt: 'Steady shot of the dashboard',
     })),
   }
@@ -489,7 +492,7 @@ test('Studio maps a single plan to supported durations and keeps screen content 
     assert.deepEqual(scenes.map(scene => scene.studio.showPresenter), [false, true])
     assert.deepEqual(scenes.map(scene => scene.settings.frames), expected)
     assert.notEqual(scenes[0].id, scenes[1].id)
-    assert.equal(scenes[0].studio.items[0].value, 'GBP 94,218')
+    assert.equal(scenes[0].studio.composition.blocks[0].value, 'GBP 94,218')
     assert.equal(scenes[0].settings.steps, model === 'self-forcing' ? 4 : 30)
     assert.deepEqual(Object.keys(scenes[0].settings).sort(), ['frames', 'negativePrompt', 'prompt', 'seed', 'steps'])
   }
@@ -503,6 +506,7 @@ test('Studio metadata survives remote job checkpoints and completed clip recover
   const result = await renderTimeline('wan21', scenes, signal, async next => {
     checkpoints.push(next[0].studio)
   }, () => {})
+  assert.ok(result[0].renderTime.screenMs >= 0)
   assert.deepEqual(checkpoints, [studio, studio])
   assert.equal(result[0].studio, studio)
   assert.equal(result[0].speech, scenes[0].speech)
@@ -587,4 +591,322 @@ test('assembled H.264 scenes preserve frame count and stereo duration', async ()
     }
     rmdirSync(dir)
   }
+})
+
+test('dynamic screen geometry keeps every valid row grouping inside the content area', async () => {
+  const { groupBlocks, rowOptions, placeBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  for (let count = 1; count <= 6; count++) {
+    const options = rowOptions(count)
+    assert.ok(options.length)
+    for (const sizes of options) {
+      assert.equal(sizes.reduce((a, b) => a + b), count)
+      assert.ok(sizes.length <= 3 && sizes.every(n => n > 0 && n <= 3))
+      const blocks = groupBlocks(Array.from({ length: count }, (_, i) => ({
+        kind: i % 2 ? 'metric' : 'step', weight: 1 + i % 3,
+      })), sizes)
+      for (const reveal of ['sequence', 'rows', 'together']) {
+        const boxes = placeBlocks({ blocks, reveal, theme: 'forest' })
+        assert.equal(boxes.length, count)
+        for (const [index, box] of boxes.entries()) {
+          assert.ok(box.x >= 110 && box.y >= 350 && box.x + box.width <= 1810.01 && box.y + box.height <= 864.01)
+          assert.ok(box.width >= 390)
+          assert.equal(box.order, reveal === 'sequence' ? index : reveal === 'rows' ? blocks[index].row - 1 : 0)
+          assert.equal(box.step, index % 2 ? 0 : index / 2 + 1)
+          for (const prior of boxes.slice(0, index)) {
+            assert.ok(prior.x + prior.width < box.x || prior.y + prior.height < box.y)
+          }
+        }
+      }
+    }
+  }
+})
+
+test('dynamic screen blocks reveal by row and preserve formatted values', async () => {
+  const { drawBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const values = []
+  const ctx = new Proxy({
+    globalAlpha: 1, fillText: text => values.push(text), measureText: () => ({ width: 100 }),
+  }, { get: (target, key) => target[key] ?? (() => undefined) })
+  const composition = { reveal: 'rows', theme: 'plum', blocks: [
+    { row: 1, kind: 'metric', weight: 2, label: 'Total', value: 'GBP 94,218' },
+    { row: 1, kind: 'panel', weight: 1, label: 'Plan', value: 'Current' },
+    { row: 2, kind: 'note', weight: 1, label: 'Note', value: 'Illustrative' },
+  ] }
+  drawBlocks(ctx, { composition }, .8, 6)
+  assert.deepEqual(values, ['Total', 'GBP 94,218', 'Plan', 'Current'])
+  values.length = 0
+  drawBlocks(ctx, { composition }, 4, 6)
+  assert.deepEqual(values.slice(-2), ['Note', 'Illustrative'])
+})
+
+test('animated counter formats intermediate digits and restores the exact supplied amount', async () => {
+  const { counterText, graphicError } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  assert.equal(counterText('GBP 12,500.80', 0), 'GBP 0.00')
+  assert.equal(counterText('GBP 12,500.80', .5), 'GBP 6,250.40')
+  assert.equal(counterText('12.50%', 1), '12.50%')
+  for (const value of ['-5', '2 to 4', '1,25', 'missing']) {
+    assert.ok(graphicError([{ kind: 'counter', value }]))
+  }
+})
+
+test('graphic editor validates chart values, pie totals, series sizes and row capacity', async () => {
+  const { graphicError } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  const entries = [{ label: 'Jan', value: '0' }, { label: 'Feb', value: '0.00' }]
+  const block = { kind: 'bar', row: 1, entries }
+  assert.equal(graphicError([block]), undefined)
+  assert.ok(graphicError([{ ...block, kind: 'pie' }]))
+  assert.ok(graphicError([{ ...block, entries: entries.slice(1) }]))
+  assert.ok(graphicError([block, block, block]))
+  assert.ok(graphicError([block, { kind: 'note', row: 3 }]))
+  entries[1].value = '10%'
+  assert.ok(graphicError([block]))
+  assert.equal(graphicError([{ ...block, kind: 'dashboard' }]), undefined)
+  entries[1].value = '12.30'
+  assert.equal(graphicError([{ ...block, kind: 'pie' }]), undefined)
+})
+
+test('every graphic animates from the scene clock and shows all entries before a short scene ends', async () => {
+  const { drawBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const { graphicNames } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  for (const kind of Object.keys(graphicNames)) {
+    const entries = [{ label: 'One', value: '5' }, { label: 'Two', value: '10.00' }]
+    const composition = { reveal: 'sequence', theme: 'forest', blocks: [
+      { kind, entries, row: 1, weight: 1, label: 'Example', value: 'Units' },
+    ] }
+    const render = time => {
+      const calls = []
+      const ctx = new Proxy({ globalAlpha: 1, measureText: value => ({ width: value.length * 15 }) }, {
+        get: (target, name) => target[name] ?? ((...args) => {
+          assert.ok(args.every(arg => typeof arg !== 'number' || Number.isFinite(arg)))
+          calls.push([name, ...args])
+        }),
+      })
+      drawBlocks(ctx, { composition }, time, 1.2)
+      return calls
+    }
+    assert.deepEqual(render(0), [])
+    const final = render(.9)
+    assert.notDeepEqual(render(.23), final)
+    assert.deepEqual(render(.9), final)
+    const text = final.filter(call => call[0] === 'fillText').map(call => call[1])
+    for (const entry of entries) {
+      assert.ok(text.includes(entry.label) && text.includes(entry.value), kind)
+    }
+  }
+})
+
+test('timing follows spoken intervals and skips a pause before a cue', async () => {
+  const { sceneTiming, matchesCue } = await server.ssrLoadModule('/src/pages/sceneTiming.ts')
+  const narration = 'First. Later!'
+  const composition = { reveal: 'sequence', blocks: [
+    { row: 1, label: 'A', cue: 'first' }, { row: 1, label: 'B', cue: 'LATER' },
+  ] }
+  const samples = new Float32Array(3 * 24000)
+  samples.fill(.4, 0, 24000)
+  samples.fill(.3, 2 * 24000)
+  const timing = sceneTiming(narration, composition, 3.6, samples)
+  assert.equal(timing.caption(.1), '')
+  assert.equal(timing.caption(.2), narration)
+  assert.equal(timing.caption(3.25), '')
+  assert.ok(Math.abs(timing.blocks[1].start - 2.1) < .01)
+  assert.equal(matchesCue(narration, 'First later'), true)
+  assert.equal(matchesCue(narration, 'late'), false)
+  assert.equal(matchesCue(narration, ' '), true)
+  assert.ok(sceneTiming(narration, composition, 3.6).blocks[1].start < 1.8)
+  assert.equal(samples[24000], 0)
+})
+
+test('rows share the earliest spoken cue and charts retain entry order', async () => {
+  const { sceneTiming } = await server.ssrLoadModule('/src/pages/sceneTiming.ts')
+  const text = 'One two six ten'
+  const blocks = [
+    { label: 'A', row: 1, cue: 'two' },
+    { label: 'B', row: 1, cue: 'one', entries: [{ label: 'two' }, { label: 'ten' }] },
+    { label: 'C', row: 2, cue: 'six' },
+  ]
+  const rows = sceneTiming(text, { blocks, reveal: 'rows' }, 8.4).blocks
+  assert.equal(rows[0].start, rows[1].start)
+  assert.ok(rows[2].start > 4)
+  assert.ok(rows[1].entries[1].start > rows[1].entries[0].start + 3)
+  const later = sceneTiming(text, { blocks: [{ ...blocks[1], cue: 'six' }], reveal: 'sequence' }, 8.4).blocks[0]
+  assert.ok(later.start > 4)
+  assert.equal(later.entries[0].start, later.start)
+  const together = sceneTiming(text, { blocks, reveal: 'together' }, 8.4).blocks
+  assert.equal(together[0].start, together[2].start)
+  const automatic = sceneTiming('Updated text', { blocks, reveal: 'sequence' }, 1.2).blocks
+  assert.ok(automatic[2].start > automatic[0].start)
+  assert.ok(automatic.every(b => b.start + b.span < 1.2))
+})
+
+test('transitions meet at a common boundary without overlapping adjacent frame clocks', async () => {
+  const { transitionFrame } = await server.ssrLoadModule('/src/pages/sceneTiming.ts')
+  for (const style of ['fade', 'slide', 'zoom']) {
+    for (const frames of [19, 90, 234]) {
+      const duration = frames / 30
+      assert.equal(transitionFrame(style, 0, duration).opacity, 0)
+      assert.ok(transitionFrame(style, (frames - 1) / 30, duration).opacity < 1e-9)
+      assert.deepEqual(transitionFrame(style, duration / 2, duration), { opacity: 1, x: 0, scale: 1 })
+    }
+  }
+  assert.ok(transitionFrame('slide', .1, 3).x > 0)
+  assert.ok(transitionFrame('zoom', 2.9, 3).scale > 1)
+})
+
+test('studio accepts optional subtitles and single text fields without dropping visible content', async () => {
+  const { blockTextError } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  const { drawBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const blocks = [
+    { kind: 'note', label: '', value: 'Keep this text', row: 1, weight: 1 },
+    { kind: 'step', label: 'Review', value: '', row: 1, weight: 1 },
+    { kind: 'bar', label: 'Balances', value: '', row: 2, weight: 1,
+      entries: [{ label: 'A', value: '12.50' }, { label: 'B', value: '31.75' }] },
+  ]
+  assert.equal(blockTextError(blocks), undefined)
+  assert.match(blockTextError([{ ...blocks[0], value: ' ' }]), /label or value/)
+  assert.match(blockTextError([{ ...blocks[1], kind: 'metric' }]), /needs a value/)
+  const values = []
+  const ctx = new Proxy({
+    globalAlpha: 1, fillText: text => values.push(text), measureText: () => ({ width: 100 }),
+  }, { get: (target, key) => target[key] ?? (() => undefined) })
+  drawBlocks(ctx, { composition: { blocks, theme: 'forest', reveal: 'sequence' } }, 5, 6)
+  assert.deepEqual(values, ['Keep this text', '1', 'Review', 'Balances', 'A', '12.50', 'B', '31.75'])
+})
+
+test('chart labels group thousands by locale without changing values or chart geometry', async () => {
+  const { drawBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const entries = [
+    { label: 'Personal', value: '25924' },
+    { label: 'Employer', value: '38795' },
+    { label: 'Tax relief', value: '6481' },
+    { label: 'Other', value: '1234567.005600' },
+  ]
+  const original = structuredClone(entries)
+  for (const kind of ['pie', 'bar', 'line', 'area']) {
+    const composition = { theme: 'ocean', reveal: 'together', blocks: [
+      { kind, label: 'Contributions', value: 'GBP', row: 1, weight: 1, entries },
+    ] }
+    function render(locale) {
+      const labels = []
+      const geometry = []
+      const ctx = new Proxy({ globalAlpha: 1, fillText: value => labels.push(value), measureText: value => ({ width: value.length * 15 }) }, {
+        get: (target, name) => target[name] ?? ((...args) => geometry.push([name, ...args])),
+      })
+      drawBlocks(ctx, { composition, locale }, 4, 5)
+      return { labels, geometry }
+    }
+    const english = render('en-GB')
+    for (const label of ['25,924', '38,795', '6,481', '1,234,567.005600']) {
+      assert.ok(english.labels.includes(label), kind + ' ' + label)
+    }
+    const german = render('de-DE')
+    assert.ok(german.labels.includes('1.234.567,005600'))
+    assert.deepEqual(german.geometry, english.geometry)
+    assert.deepEqual(render('invalid_locale').labels, english.labels)
+    assert.deepEqual(render(undefined).labels, english.labels)
+    assert.deepEqual(entries, original)
+  }
+})
+
+test('pie legend replaces only a redundant text key and keeps all amounts aligned', async () => {
+  const { piePresentation } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  const { drawBlocks, placeBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const pie = { kind: 'pie', row: 1, weight: 1, label: 'Contributions', value: 'GBP', entries: [
+    { label: 'Personal', value: '25924' }, { label: 'Employer', value: '38795' }, { label: 'Tax relief', value: '6481' },
+  ] }
+  const key = { kind: 'panel', row: 1, weight: 1, label: 'Legend',
+    value: 'Personal \u00a325,924 \u00b7 Employer \u00a338,795 \u00b7 Tax relief \u00a36,481' }
+  const screen = { title: 'Contributions', locale: 'en-GB',
+    composition: { blocks: [pie, key], theme: 'ocean', reveal: 'sequence' } }
+  const display = piePresentation(screen)
+  assert.deepEqual(display.composition.blocks, [pie])
+  assert.equal(placeBlocks(display.composition)[0].width, 1700)
+  assert.equal(screen.composition.blocks.length, 2)
+  const labels = []
+  const ctx = new Proxy({
+    globalAlpha: 1, measureText: value => ({ width: value.length * 20 }),
+    fillText: (value, x, y) => labels.push({ value, x, y }),
+  }, { get: (target, key) => target[key] ?? (() => undefined) })
+  drawBlocks(ctx, display, 4, 5)
+  assert.deepEqual(labels.map(item => item.value), ['Personal', '\u00a325,924', 'Employer', '\u00a338,795', 'Tax relief', '\u00a36,481'])
+  assert.equal(new Set([labels[1].x, labels[3].x, labels[5].x]).size, 1)
+  for (const i of [0, 2, 4]) {
+    assert.equal(labels[i].y, labels[i + 1].y)
+  }
+  for (const value of [key.value + ' (estimated)', key.value.replace('6,481', '6,482'), 'Figures exclude fees']) {
+    const other = { ...screen, composition: { ...screen.composition, blocks: [pie, { ...key, value }] } }
+    assert.equal(piePresentation(other), other)
+  }
+})
+
+test('panel breakdown aligns formatted amounts in rows and leaves mixed prose alone', async () => {
+  const { breakdownRows } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  const { drawBlocks } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const value = 'Contributions \u00a371,200 \u00b7 Growth \u00a323,017'
+  const blocks = [{ kind: 'panel', label: 'Components', value, row: 1, weight: 1 }]
+  const labels = []
+  const ctx = new Proxy({
+    globalAlpha: 1, measureText: text => ({ width: text.length * 20 }),
+    fillText(text, x, y) {
+      labels.push({ text, x, y, align: this.textAlign })
+    },
+  }, { get: (target, key) => target[key] ?? (() => undefined) })
+  drawBlocks(ctx, { composition: { theme: 'ocean', reveal: 'sequence', blocks } }, 4, 5)
+  assert.deepEqual(labels.map(item => item.text), ['Components', 'Contributions', '\u00a371,200', 'Growth', '\u00a323,017'])
+  assert.equal(labels[1].y, labels[2].y)
+  assert.equal(labels[3].y, labels[4].y)
+  assert.ok(labels[1].y < labels[3].y)
+  assert.equal(labels[2].x, labels[4].x)
+  assert.equal(labels[2].align, 'right')
+  assert.equal(blocks[0].value, value)
+  assert.deepEqual(breakdownRows('Gross: GBP 25,000.50 | Fees: -1.5%'), [
+    { label: 'Gross', value: 'GBP 25,000.50' }, { label: 'Fees', value: '-1.5%' },
+  ])
+  assert.equal(breakdownRows('Personal 30% \u00b7 Subject to change'), undefined)
+  assert.equal(breakdownRows('Single amount 100'), undefined)
+})
+
+test('compact assumptions panel keeps each number and unit together in a two-by-two grid', async () => {
+  const { drawBreakdown } = await server.ssrLoadModule('/src/pages/screenGraphics.ts')
+  const { screenPalette } = await server.ssrLoadModule('/src/pages/dynamicScreens.ts')
+  const colors = screenPalette({ composition: { theme: 'ocean' } })
+  const parts = ['\u00a31,000 pcm', '29 years', '4% growth', '\u00a3932,000']
+  const block = { label: 'Assumptions', value: parts.join(' \u00b7 ') }
+  const labels = []
+  const ctx = new Proxy({
+    fillText(text, x, y) {
+      labels.push({ text, x, y })
+    },
+  }, { get: (target, key) => target[key] ?? (() => undefined) })
+  assert.equal(drawBreakdown(ctx, block, colors, 990, 246), true)
+  assert.deepEqual(labels.map(item => item.text), ['Assumptions', ...parts])
+  const [heading, a, b, c, d] = labels
+  assert.ok(heading.y < a.y && a.y < c.y && c.y < 246)
+  assert.ok(a.x < b.x)
+  assert.equal(a.x, c.x)
+  assert.equal(b.x, d.x)
+  assert.equal(a.y, b.y)
+  assert.equal(c.y, d.y)
+  assert.equal(drawBreakdown(ctx, { ...block, value: '29 years | Subject to change' }, colors, 990, 246), false)
+})
+
+test('Studio totals count the plan once and only include current saved assets', async () => {
+  const { generationTimes, elapsedLabel } = await server.ssrLoadModule('/src/pages/studioGeneration.ts')
+  const scene = {
+    studio: { planMs: 1200 }, speech: { generationMs: 250 }, clip: new Blob(),
+    renderTime: { presenterMs: 62000, screenMs: 2000 },
+  }
+  const scenes = [scene, { ...scene, renderTime: { screenMs: 3000 } }]
+  assert.deepEqual(generationTimes(scenes, () => true, false), {
+    plan: 1200, voice: 500, presenter: 62000, screen: 5000,
+  })
+  assert.deepEqual(generationTimes([{ ...scene, clip: undefined }], () => true, false), {
+    plan: 1200, voice: 250, presenter: undefined, screen: undefined,
+  })
+  assert.deepEqual(generationTimes(scenes, () => false, true), {
+    plan: 1200, voice: undefined, presenter: undefined, screen: undefined,
+  })
+  assert.equal(elapsedLabel(), '\u2014')
+  assert.equal(elapsedLabel(250), '250 ms')
+  assert.equal(elapsedLabel(1200), '1.2 s')
+  assert.equal(elapsedLabel(62000), '1m 02s')
 })

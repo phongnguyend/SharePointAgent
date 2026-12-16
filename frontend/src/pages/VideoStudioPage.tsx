@@ -1,3 +1,5 @@
+import { blockTextError, graphicError } from './screenGraphics'
+import { CompositionEditor } from './CompositionEditor'
 import { useEffect, useState } from 'react'
 import { Clapperboard, ListVideo, Sparkles } from 'lucide-react'
 import { getVideoOptions, type VideoModel } from '../api/videoPlaygroundClient'
@@ -203,7 +205,8 @@ function validScene(scene: Scene, model: string) {
     return !!scene.settings.prompt.trim() && !!scene.studio!.narration.trim()
   }
   const screen = scene.studio!
-  return screen.title.trim() && screen.narration.trim() && screen.items.every(i => i.value.trim() && i.label.trim())
+  return !graphicError(screen.composition.blocks) && screen.title.trim() && screen.narration.trim()
+    && !blockTextError(screen.composition.blocks)
     && Number.isInteger(screen.seconds) && screen.seconds >= 3 && screen.seconds <= 90
 }
 
@@ -219,9 +222,6 @@ function SceneForm({ scene, model, change, busy }: {
       <fieldset disabled={busy} className="video-settings">
         <label>Planned seconds<input type="number" min={3} max={90} value={screen.seconds}
           onChange={event => patch({ seconds: Number(event.target.value) })} /></label>
-        <label>Layout<select value={screen.layout} onChange={event => patch({ layout: event.target.value as typeof screen.layout })}>
-          <option value="hero">Headline</option><option value="cards">Cards</option><option value="comparison">Comparison</option>
-        </select></label>
         <label>Presenter on this screen
           <select value={screen.showPresenter ? 'show' : 'hide'} onChange={event => patch({ showPresenter: event.target.value === 'show' })}>
             <option value="show">Show</option>
@@ -229,12 +229,7 @@ function SceneForm({ scene, model, change, busy }: {
           </select>
         </label>
       </fieldset>
-      {screen.items.map((item, index) => <fieldset disabled={busy} key={index} className="video-settings">
-        {(['label', 'value'] as const).map(field => <label key={field}>{field === 'label' ? 'Label' : 'Value'} {index + 1}
-          <input value={item[field]} maxLength={field === 'label' ? 48 : 64}
-            onChange={event => patch({ items: screen.items.map((entry, i) => i === index ? { ...entry, [field]: event.target.value } : entry) })} />
-        </label>)}
-      </fieldset>)}
+      <CompositionEditor narration={screen.narration} composition={screen.composition} patch={patch} busy={busy} />
       <label>Narration and captions<textarea disabled={busy} rows={5} maxLength={2000} value={screen.narration}
         onChange={event => patch({ narration: event.target.value })} /></label>
     </> : <>

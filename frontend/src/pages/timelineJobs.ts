@@ -32,7 +32,17 @@ export function presenterLabel(presenter: Presenter) {
   return (presenter.endsWith('female') ? 'Female' : 'Male') + ' presenter · ' + style
 }
 
-export type Scene = { id: string; studio?: StudioMetadata; speech?: SpeechTrack; settings: VideoSettings; job?: string; clip?: Blob; presenter?: Presenter }
+export type Scene = {
+  id: string
+  studio?: StudioMetadata
+  speech?: SpeechTrack
+  settings: VideoSettings
+  job?: string
+  jobStartedAt?: number
+  clip?: Blob
+  presenter?: Presenter
+  renderTime?: { screenMs: number; presenterMs?: number }
+}
 
 // Preserve the actual placement of older projects before applying the current profile.
 export function assignPresenters(scenes: Scene[], choice?: Presenter) {
@@ -112,7 +122,7 @@ export async function renderTimeline(model: string, scenes: Scene[], signal: Abo
     if (scene.clip) {
       continue
     }
-    const checkpoint = async (data: Pick<Scene, 'clip' | 'job'>) => {
+    const checkpoint = async (data: Pick<Scene, 'clip' | 'job' | 'jobStartedAt' | 'renderTime'>) => {
       const next = current.slice()
       next[index] = { id: scene.id, settings: scene.settings, studio: scene.studio, speech: scene.speech, ...data }
       await save(next)
@@ -120,14 +130,16 @@ export async function renderTimeline(model: string, scenes: Scene[], signal: Abo
     }
     report(index, 0)
     let job = scene.job
+    let started = scene.jobStartedAt
     while (true) {
       signal.throwIfAborted()
       const reconnecting = !!job
       if (!job) {
         // A paused POST could still start inference. Wait for its ID before honoring Pause.
+        started = Date.now()
         job = (await createVideo(model, scene.settings, AbortSignal.timeout(120000))).id
         try {
-          await checkpoint({ job })
+          await checkpoint(scene.studio ? { job, jobStartedAt: started } : { job })
         } catch (error) {
           await deleteVideo(model, job).catch(() => undefined)
           throw error
@@ -151,7 +163,9 @@ export async function renderTimeline(model: string, scenes: Scene[], signal: Abo
         if (!clip.size) {
           throw new Error('The video service returned an empty clip.')
         }
-        await checkpoint({ clip })
+        await checkpoint(scene.studio && started !== undefined
+          ? { clip, renderTime: { screenMs: Math.max(0, Date.now() - started) } }
+          : { clip })
         await deleteVideo(model, job).catch(() => undefined)
         break
       } catch (error) {

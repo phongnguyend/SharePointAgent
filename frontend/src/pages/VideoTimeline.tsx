@@ -8,6 +8,7 @@ import { ErrorBanner } from '../components/ui'
 import { assignPresenters, canRenderPresenter, openTimeline, presenterLabel, presenterPass, renderTimeline, timelineData, type Scene } from './timelineJobs'
 import { matchesSpeech, screenFps, speechFrames, speechRate } from './screenTiming'
 import { automaticVoice, outputFrames, planVideo, studioFps, timelineVoice } from './studioPlan'
+import { elapsedLabel, generationTimes } from './studioGeneration'
 import { PresenterTimingPanel } from './PresenterTimingPanel'
 import type { Timing } from './presenterTiming'
 import type { StudioProps } from './VideoStudioPage'
@@ -37,6 +38,7 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
   const sourceScenes = ready && !saved.length ? incoming : saved
   const presenter = model === 'screens' && studio?.narration !== 'off' ? studio?.presenter : undefined
   const scenes = model === 'screens' ? assignPresenters(sourceScenes, presenter) : sourceScenes
+  const outdatedPlan = !!studio && scenes.some(scene => !scene.studio?.composition?.blocks?.length)
   const canTransfer = saved.length > 0 && incoming.length > 0 && !saved.some(s => s.job)
     && (saved.length !== incoming.length || saved.some((s, i) => s.id !== incoming[i].id
       || s.settings.prompt !== incoming[i].settings.prompt || s.speech?.revision !== incoming[i].speech?.revision
@@ -69,6 +71,7 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
   const measured = scenes.filter(hasVoice).length
   const needsVoice = narrated && measured < scenes.length
   const changeAudio = screens && scenes.some(s => s.clip && s.studio?.voice !== (selectedVoice || ''))
+  const elapsed = studio ? generationTimes(scenes, hasVoice, changeAudio) : undefined
   const secondsFor = (scene: Scene) => hasVoice(scene) ? speechFrames(scene.speech!.samples) / screenFps
     : screens ? scene.studio!.seconds : scene.settings.frames / fps
   const duration = scenes.reduce((sum, scene) => sum + secondsFor(scene), 0)
@@ -376,6 +379,15 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
         {narrated && <span>Voice <strong>{measured}/{scenes.length}</strong></span>}
         <span>{needsVoice ? 'Current' : 'Video'} <strong>{duration.toFixed(1)} s</strong></span>
       </div>}
+      {elapsed && scenes.length > 0 && <section className="studio-generation" aria-label="Generation time">
+        <strong>Generation time</strong>
+        <div className="studio-timing">
+          <span>Plan <strong>{elapsedLabel(elapsed.plan)}</strong></span>
+          <span>Voice <strong>{elapsedLabel(elapsed.voice)}</strong></span>
+          {screens && <span>Presenter <strong>{elapsedLabel(elapsed.presenter)}</strong></span>}
+          <span>{screens ? 'Screens' : 'Shots'} <strong>{elapsedLabel(elapsed.screen)}</strong></span>
+        </div>
+      </section>}
       <div className="video-meta">{screens
         ? 'Saved in this browser. Narration sets each screen length, including 0.2 s before and 0.4 s after speech.'
         : 'Scenes and clips stay in this browser for this account. Pause stops the queue. Submitted jobs keep running until you cancel them or they finish.'}</div>
@@ -386,7 +398,7 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
       {canTransfer && <button type="button" disabled={!!busy || !!draft} onClick={() => setReplace('transfer')}>
         Use previous storyboard ({incoming[0].studio?.project})
       </button>}
-      {needsVoice && <span className="video-meta" role="status">Generate voice to time this output. Your storyboard stays the same.</span>}
+      {!outdatedPlan && needsVoice && <span className="video-meta" role="status">Generate voice to time this output. Your storyboard stays the same.</span>}
       {!studio && <div className="row">
         <button type="button" disabled={!ready || !!busy || !valid || !!mismatch} onClick={add}>
           <Plus size={15} />{editing ? 'Save scene' : 'Add scene'}
@@ -395,9 +407,11 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
         {mismatch && <span className="video-meta">Match the timeline frame rate ({other.settings.outputFps ?? 16} fps).</span>}
       </div>}
       {!scenes.length && ready && <div className="video-empty"><Film size={28} />{studio ? 'Describe a video to plan its scenes and timing.' : 'Set the prompt and duration, then add your first scene.'}</div>}
+      {outdatedPlan && <div className="video-notice">This storyboard uses an older format. Plan scenes again to create dynamic screens.</div>}
       <ol className="timeline-list">
         {scenes.map((scene, index) => {
           const seconds = secondsFor(scene)
+          const times = studio ? generationTimes([scene], hasVoice, changeAudio) : undefined
           const position = start
           start += seconds
           const name = 'scene ' + (index + 1)
@@ -410,11 +424,18 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
               {screens && <span className="video-meta">Planned {scene.studio!.seconds} s
                 {scene.speech && hasVoice(scene) && <> · Voice {(scene.speech.samples / speechRate).toFixed(2)} s · Screen {seconds.toFixed(2)} s</>}
               </span>}
+              {times && (times.voice !== undefined || times.screen !== undefined) && <span className="video-meta">
+                Generation · {[
+                  times.voice !== undefined && 'Voice ' + elapsedLabel(times.voice),
+                  times.presenter !== undefined && 'Presenter ' + elapsedLabel(times.presenter),
+                  times.screen !== undefined && (screens ? 'Screen ' : 'Shot ') + elapsedLabel(times.screen),
+                ].filter(Boolean).join(' \u00b7 ')}
+              </span>}
               <strong title={scene.settings.prompt}>{scene.studio?.title ?? scene.settings.prompt}</strong>
               {studio && <span className="studio-summary">{model === 'screens' ? scene.studio?.narration : scene.settings.prompt}</span>}
             </div>
             <div className="timeline-controls">
-              {screens && scene.presenter && <button type="button" className="timeline-refresh"
+              {!outdatedPlan && screens && scene.presenter && <button type="button" className="timeline-refresh"
                 aria-label={'Regenerate presenter for ' + name}
                 title={hasVoice(scene) ? 'Reuse saved voice and refresh only this screen' : 'Generate voice for this screen first'}
                 disabled={!!busy || !!draft || !canRenderPresenter(scene, selectedVoice || '')}
@@ -424,7 +445,7 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
               {scene.clip && !changeAudio && <button type="button" title={'Preview ' + name} disabled={!!busy}
                 onClick={() => setPreview({ blob: scene.clip!, name: model + '-scene-' + (index + 1) + '.mp4' })}><Play size={14} /></button>}
               {scene.job ? <button type="button" disabled={!!busy} onClick={() => discard(scene, true)}>Cancel job</button>
-                : <button type="button" title={'Edit ' + name} disabled={!!busy} onClick={() => {
+                : <button type="button" title={'Edit ' + name} disabled={outdatedPlan || !!busy} onClick={() => {
                   if (studio) {
                     setDraft(scene)
                     return
@@ -451,16 +472,16 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
         <button type="button" onClick={() => controller.current?.abort()}><Pause size={15} />Pause</button>
         <span role="status" className="video-meta">{progress}</span>
       </> : <>
-        {narrated && scenes.length > 0 && <button type="button" disabled={!!busy || !!draft}
+        {!outdatedPlan && narrated && scenes.length > 0 && <button type="button" disabled={!!busy || !!draft}
           onClick={() => void perform('Rendering', signal => produce(scenes, signal, 'voice'))}>
           <Mic size={15} />{needsVoice ? 'Generate voice' : 'Regenerate voice'}</button>}
-        {presenterScenes.length > 1 && <button type="button"
+        {!outdatedPlan && presenterScenes.length > 1 && <button type="button"
           title="Reuse saved voices and refresh only screens with a presenter"
           disabled={!!busy || !!draft || presenterScenes.some(scene => !canRenderPresenter(scene, selectedVoice || ''))}
           onClick={() => regeneratePresenters(presenterScenes)}><RefreshCw size={15} />Regenerate all presenters</button>}
-        {studio && complete && !changeAudio && <button type="button" title={screens ? 'Render all screens again' : 'Generate all shots again with new seeds'} disabled={!!busy || !!draft || !configured || needsVoice}
+        {!outdatedPlan && studio && complete && !changeAudio && <button type="button" title={screens ? 'Render all screens again' : 'Generate all shots again with new seeds'} disabled={!!busy || !!draft || !configured || needsVoice}
           onClick={() => render(true)}>Regenerate output</button>}
-        <button type="button" className="primary" disabled={!scenes.length || needsVoice || !!busy || !!editing || !!draft || (!configured && !complete)}
+        <button type="button" className="primary" disabled={outdatedPlan || !scenes.length || needsVoice || !!busy || !!editing || !!draft || (!configured && !complete)}
           onClick={() => render()}><Play size={15} />{renderLabel()}</button>
       </>}
       {preview && url && <a className="button" href={url} download={preview.name}><Download size={15} />Download {voicePreview ? 'WAV' : 'MP4'}</a>}

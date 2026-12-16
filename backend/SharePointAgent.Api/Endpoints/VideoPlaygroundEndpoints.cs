@@ -56,7 +56,11 @@ public static class VideoPlaygroundEndpoints
 
         group.MapPost("/studio/plan", async (VideoBrief brief, HttpContext context, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(brief.Prompt) || brief.Prompt.Length > 32000 || brief.Director is not (null or "azure" or "gemma") ||
+            if (brief.Prompt is { Length: > 32000 })
+            {
+                return Results.BadRequest(new { error = "The video brief exceeds 32,000 characters. Split it into smaller parts." });
+            }
+            if (string.IsNullOrWhiteSpace(brief.Prompt) || brief.Director is not (null or "azure" or "gemma") ||
                 brief.Engine is not ("screens" or "wan21" or "self-forcing" or "ltx2"))
             {
                 return Results.BadRequest(new { error = "Enter a brief of up to 32,000 characters and select a Studio engine." });
@@ -68,9 +72,37 @@ public static class VideoPlaygroundEndpoints
                     : context.RequestServices.GetRequiredService<IVideoDirector>();
                 return Results.Ok(await director.PlanAsync(brief, ct));
             }
-            catch (Exception error) when (error is InvalidOperationException or JsonException or System.ClientModel.ClientResultException or Azure.Identity.AuthenticationFailedException)
+            catch (StoryboardException error)
             {
-                return Results.Json(new { error = "Could not generate a complete storyboard. Check the selected director deployment or simplify the brief." }, statusCode: 502);
+                return Results.Json(new { error = error.Message }, statusCode: 502);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = "The director timed out while planning scenes. Retry or select another director." }, statusCode: 504);
+            }
+            catch (Exception error) when (error is InvalidOperationException or JsonException or System.ClientModel.ClientResultException
+                or Azure.Identity.AuthenticationFailedException or HttpRequestException)
+            {
+                var name = brief.Director == "gemma" ? "Gemma" : "Azure OpenAI";
+                var status = (error as System.ClientModel.ClientResultException)?.Status;
+                var reason = error switch
+                {
+                    Azure.Identity.AuthenticationFailedException or System.ClientModel.ClientResultException { Status: 401 or 403 }
+                        => "authentication failed. Check the configured credentials and access.",
+                    System.ClientModel.ClientResultException { Status: 404 }
+                        => "could not find the configured deployment. Check the endpoint and model name.",
+                    System.ClientModel.ClientResultException { Status: 429 }
+                        => "is rate limited. Wait before retrying or check the available quota.",
+                    System.ClientModel.ClientResultException { Status: 400 }
+                        => "rejected the planning request. Check model limits and JSON output support.",
+                    JsonException => "returned an invalid JSON response.",
+                    InvalidOperationException => "could not start planning. Check the director configuration.",
+                    _ => "is unavailable. Check the endpoint or try again later."
+                };
+                var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("VideoStudio");
+                logger.LogWarning("Storyboard request failed for {Director} with {ErrorType} and status {Status}",
+                    name, error.GetType().Name, status);
+                return Results.Json(new { error = $"{name} {reason}" }, statusCode: 502);
             }
         }).WithMetadata(new RequestSizeLimitAttribute(256 * 1024));
 

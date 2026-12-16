@@ -1,3 +1,6 @@
+import { piePresentation } from './screenGraphics'
+import { sceneTiming, transitionFrame, type BlockTiming } from './sceneTiming'
+import { drawBlocks, screenPalette } from './dynamicScreens'
 import { presenterTimer, type Timing } from './presenterTiming'
 import { getVideoOptions, presenterSeed } from '../api/videoPlaygroundClient'
 import { preparePortraits } from './studioPortraits'
@@ -12,13 +15,9 @@ import { leadSamples, prepareScreens, screenFps as fps, speechRate as rate } fro
 
 const width = 1920
 const height = 1080
-const ease = (n: number) => {
-  const x = Math.max(0, Math.min(1, n))
-  return x * x * (3 - 2 * x)
-}
-
 function draw(ctx: CanvasRenderingContext2D, screen: StudioMetadata, t: number, duration: number, caption: string,
-  presenter?: Scene['presenter'], motion?: Motion, portrait?: HTMLCanvasElement | OffscreenCanvas) {
+  presenter?: Scene['presenter'], motion?: Motion, portrait?: HTMLCanvasElement | OffscreenCanvas,
+  timing?: BlockTiming[]) {
   function text(value: string, x: number, y: number, size: number, maxWidth: number, colour: string, weight = 600) {
     ctx.font = `${weight} ${size}px "Segoe UI", sans-serif`
     ctx.fillStyle = colour
@@ -30,14 +29,20 @@ function draw(ctx: CanvasRenderingContext2D, screen: StudioMetadata, t: number, 
     ctx.roundRect(x, y, w, h, radius)
     ctx.fill()
   }
-  // Keep the background and project masthead stable through every cut.
-  ctx.fillStyle = '#f0f3f8'
+  const transition = transitionFrame(screen.composition.transition ?? 'fade', t, duration)
+  ctx.fillStyle = '#f3f5f8'
   ctx.fillRect(0, 0, width, height)
-  rect(110, 83, 18, 46, '#009aca', 8)
-  text(screen.project, 154, 119, 36, 1590, '#20394e')
   ctx.save()
-  const fade = ease(t / 0.45) * ease((duration - t) / 0.45)
-  ctx.globalAlpha = fade
+  ctx.globalAlpha = transition.opacity
+  const palette = screenPalette(screen)
+  ctx.fillStyle = palette.background
+  ctx.fillRect(0, 0, width, height)
+  rect(110, 83, 18, 46, palette.accent, 8)
+  text(screen.project, 154, 119, 36, 1590, palette.ink)
+  ctx.save()
+  ctx.translate(width / 2 + transition.x, height / 2)
+  ctx.scale(transition.scale, transition.scale)
+  ctx.translate(-width / 2, -height / 2)
   if (presenter && (motion || portrait)) {
     if (portrait) {
       ctx.save()
@@ -60,45 +65,15 @@ function draw(ctx: CanvasRenderingContext2D, screen: StudioMetadata, t: number, 
     ctx.translate(39, 180)
     ctx.scale(0.65, 0.65)
   }
-  ctx.translate(0, 26 * (1 - fade))
-  text(screen.title, 108, 276, 86, 1700, '#20394e', 700)
-  const values = screen.items.map(item => Number(item.value.replace(/^[£$€]|,|%$/g, '')))
-  const bars = screen.layout === 'comparison' && values.every(v => Number.isFinite(v) && v >= 0) && Math.max(...values) > 0
-  const wide = screen.layout === 'hero' || bars
-  const count = screen.items.length
-  screen.items.forEach((item, i) => {
-    const interval = Math.min(1.1, duration / 6)
-    const reveal = ease((t - Math.min(0.18, duration / 10) - i * interval) / Math.min(0.5, duration / 4))
-    ctx.save()
-    ctx.globalAlpha *= reveal
-    ctx.translate(0, (1 - reveal) * 42)
-    const w = wide ? 1700 : (1700 - 28 * (count - 1)) / count
-    const h = wide ? (514 - 18 * (count - 1)) / count : 514
-    const x = wide ? 110 : 110 + i * (w + 28)
-    const y = wide ? 350 + i * (h + 18) : 350
-    const tone = ['#20394e', '#0755df', '#006d90'][i]
-    rect(x, y, w, h, bars ? '#ffffff' : tone)
-    if (bars) {
-      text(item.label, x + 42, y + h / 2 - 6, 39, 940, '#20394e')
-      text(item.value, x + 1020, y + h / 2 - 6, 50, 630, tone, 700)
-      rect(x + 42, y + h / 2 + 26, 1616, 17, '#e6edf6')
-      rect(x + 42, y + h / 2 + 26, reveal * 1616 * values[i] / Math.max(...values), 17, tone)
-    } else if (wide && count > 1) {
-      text(item.label, x + 48, y + h / 2 + 14, 40, 615, '#c8f1ff')
-      text(item.value, x + 700, y + h / 2 + 20, 56, 950, '#ffffff', 700)
-    } else {
-      rect(x + 48, y + 56, 80 * reveal, 9, '#80e5ff')
-      text(item.label, x + 48, y + 201, 40, w - 96, '#d9f2ff')
-      text(item.value, x + 48, y + 338, 92, w - 96, '#ffffff', 700)
-    }
-    ctx.restore()
-  })
+  text(screen.title, 108, 276, 86, 1700, palette.ink, 700)
+  drawBlocks(ctx, screen, t, duration, timing)
   ctx.restore()
   if (caption) {
     ctx.textAlign = 'center'
     text(caption, 960, 981, 44, 1700, '#162f49')
     ctx.textAlign = 'left'
   }
+  ctx.restore()
 }
 
 export async function decode(wav: Blob) {
@@ -182,13 +157,15 @@ async function renderClips(scenes: Scene[], pending: Set<Scene>, seed: number,
       continue
     }
     report(index, 0)
-    const screen = scene.studio!
+    const started = performance.now()
+    const screen = piePresentation(scene.studio!)
     const speech = voice ? await decode(scene.speech!.wav) : undefined
     const portraitSpec = portraitPresenter(scene.presenter)
     const useAudio2Face = scene.presenter && !portraitSpec
     if (useAudio2Face && speech && speech.duration > 60) {
       throw new Error('Shorten the narration on screen ' + (index + 1) + ' to 60 seconds or less for Audio2Face.')
     }
+    const presenterStarted = performance.now()
     const timer = portraitSpec && speech && onTiming ? presenterTimer(onTiming, portraitSpec.model, index + 1) : undefined
     const portraits = portraitSpec && speech
       ? await preparePortraits(portraitSpec.model, portraitSpec.profile, speech.getChannelData(0), screen.narration,
@@ -196,6 +173,7 @@ async function renderClips(scenes: Scene[], pending: Set<Scene>, seed: number,
       : undefined
     const motion = useAudio2Face && speech ? await animateSpeech(scene.speech!.wav, signal) : undefined
     signal.throwIfAborted()
+    const presenterMs = portraits || motion ? performance.now() - presenterStarted : undefined
     const frames = scene.settings.frames
     const duration = frames / fps
     const target = new BufferTarget()
@@ -214,18 +192,16 @@ async function renderClips(scenes: Scene[], pending: Set<Scene>, seed: number,
         await audio.add(padded)
         audio.close()
       }
-      const words = screen.narration.trim().split(/\s+/)
+      const timing = sceneTiming(screen.narration, screen.composition, duration, speech?.getChannelData(0))
       for (let frame = 0; frame < frames; frame++) {
         signal.throwIfAborted()
         const time = frame / fps
-        const fraction = (time - leadSamples / rate) / (speech?.duration ?? (duration - 0.4))
-        const start = Math.floor(fraction * words.length / 9) * 9
         const portrait = await portraits?.next()
         if (portrait?.done) {
           throw new Error('Presenter ended before the narration.')
         }
-        draw(ctx, screen, time, duration, fraction >= 0 && fraction < 1 ? words.slice(start, start + 9).join(' ') : '',
-          scene.presenter, motion, motion ? human?.render(motion, time - leadSamples / rate) : portrait?.value)
+        draw(ctx, screen, time, duration, timing.caption(time), scene.presenter, motion,
+          motion ? human?.render(motion, time - leadSamples / rate) : portrait?.value, timing.blocks)
         await video.add(time, 1 / fps)
         if (frame % 12 === 0) {
           report(index, portraits ? 90 + Math.floor(frame * 10 / frames) : Math.floor(frame * 100 / frames))
@@ -240,7 +216,8 @@ async function renderClips(scenes: Scene[], pending: Set<Scene>, seed: number,
       await portraits?.return()
     }
     signal.throwIfAborted()
-    current[index] = { ...scene, studio: screen, settings: { ...scene.settings, frames }, clip: new Blob([target.buffer!], { type: 'video/mp4' }) }
+    const renderTime = { presenterMs, screenMs: performance.now() - started - (presenterMs ?? 0) }
+    current[index] = { ...scene, renderTime, settings: { ...scene.settings, frames }, clip: new Blob([target.buffer!], { type: 'video/mp4' }) }
     await save(current.slice())
     timer?.finish()
   }

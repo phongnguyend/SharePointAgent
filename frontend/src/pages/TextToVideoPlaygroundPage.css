@@ -205,6 +205,14 @@
   -webkit-box-orient: vertical;
 }
 
+.studio-generation {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.studio-generation .studio-timing {
+  background: var(--accent-soft);
+}
 .studio-timing {
   display: flex;
   flex-wrap: wrap;
@@ -274,4 +282,34 @@
 .presenter-timing summary {
   cursor: pointer;
   color: var(--accent-text);
+}
+
+.studio-block {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.studio-block-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.studio-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+.studio-entry-cue {
+  grid-column: 1 / -1;
 }

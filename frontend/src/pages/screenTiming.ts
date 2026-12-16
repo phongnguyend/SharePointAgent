@@ -5,7 +5,7 @@ export const speechRate = 24000
 export const leadSamples = speechRate / 5
 const tailSamples = speechRate * 2 / 5
 
-export type SpeechTrack = { revision?: string; wav: Blob; samples: number; voice: string; text: string }
+export type SpeechTrack = { revision?: string; generationMs?: number; wav: Blob; samples: number; voice: string; text: string }
 
 export function speechFrames(samples: number) {
   return Math.ceil((leadSamples + samples + tailSamples) / (speechRate / screenFps))
@@ -27,8 +27,9 @@ export async function prepareScreens(scenes: Scene[], voice: string, signal: Abo
     let speech = scene.speech
     if (voice && (options.force || !matchesSpeech(scene, voice))) {
       const text = screen.narration
+      const started = performance.now()
       const track = await generate(text, voice, index)
-      speech = { ...track, voice, text, revision: crypto.randomUUID() }
+      speech = { ...track, generationMs: performance.now() - started, voice, text, revision: crypto.randomUUID() }
     }
     const autoVoice = options.automatic ? voice : screen.autoVoice ?? ''
     const frames = options.footage ? scene.settings.frames : voice ? speechFrames(speech!.samples) : screen.seconds * screenFps

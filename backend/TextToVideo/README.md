@@ -83,14 +83,49 @@ For local narration, select a configured [Kokoro or KittenTTS voice](../TextToSp
 
 Open **Video Studio** alongside Wan21, SelfForcing and LTX2. Enter a single brief of up to 32,000 characters. Include any exact facts, desired chapters, length, language and visual direction. **Generate video** plans and renders in one step. **Plan scenes** lets you review or edit the result first. Review factual claims, numbers and narration before publishing.
 
-The global-admin API route `POST /api/admin/video-playground/studio/plan` accepts `prompt` and `engine`. It sends the brief to the selected director using structured output. The plan contains 2 to 24 scenes of 3 to 90 seconds each and up to 10 minutes of planned material. Each output has a separate Studio timeline stored in this browser. Existing manual model timelines stay separate. Replacing a plan requires confirmation. Resume reuses completed clips.
+The global-admin API route `POST /api/admin/video-playground/studio/plan` accepts `prompt`, `engine` and optional `director`. It sends the brief to the selected director using structured output. The plan contains 2 to 24 scenes of 3 to 90 seconds each and up to 10 minutes of planned material. Each output has a separate Studio timeline stored in this browser. Existing manual model timelines stay separate. Replacing a plan requires confirmation. Resume reuses completed clips.
 
-- **Animated screens** renders titles, cards and numeric comparisons at 1920 x 1080 and 30 fps. The browser uses WebCodecs H.264 and native or local WebAssembly AAC encoding. A common background, masthead and fades connect screens. Auto narration uses Azure Speech and prefers the requested locale, then another voice in the same language. Missing configuration or unavailable voices stop generation with an error. Select a named voice to override Auto, or Captions only for a silent export. To add audio to a silent timeline, select a narrator and generate voice before rendering. Older plans without a stored locale default to British English. Choose **Plan scenes** to see estimates, **Generate voice** to measure and save every narration track, then **Render output**. **Generate video** runs all three stages automatically. Each narrated screen lasts the measured audio length plus 200 ms before speech and 400 ms after, rounded up to a whole frame. The timeline updates after each measurement. The original planned duration remains visible and applies to captions-only output. Saved audio is reused after visual edits and regenerated when narration or voice changes. Caption timing is estimated from word count and speech duration. Presenters and interactive quizzes are not rendered.
+Deploy the API and frontend together. Every new Studio scene requires a composition, even for footage, so switching outputs keeps the planned layout. Use **Plan scenes** again for timelines created with the previous format. Download any old clips you want to keep before replacing the timeline.
+
+- **Animated screens** renders dynamic compositions at 1920 x 1080 and 30 fps. Each scene has one to six blocks in up to three rows. Edit the theme, row grouping, relative widths, block styles and reveal order in the scene editor. Choose highlights, facts, numbered steps and notes. The browser uses WebCodecs H.264 and native or local WebAssembly AAC encoding. A common background, masthead and fades connect screens. Auto narration uses Azure Speech and prefers the requested locale, then another voice in the same language. Missing configuration or unavailable voices stop generation with an error. Select a named voice to override Auto, or Captions only for a silent export. To add audio to a silent timeline, select a narrator and generate voice before rendering. Choose **Plan scenes** to see estimates, **Generate voice** to measure and save every narration track, then **Render output**. **Generate video** runs all three stages automatically. Each narrated screen lasts the measured audio length plus 200 ms before speech and 400 ms after, rounded up to a whole frame. The timeline updates after each measurement. The original planned duration remains visible and applies to captions-only output. Saved audio is reused after visual edits and regenerated when narration or voice changes. Captions and animations share estimated speech timing. A presenter can appear alongside the composition on selected narrated screens.
 - **Wan21**, **SelfForcing** and **LTX2** use the selected service for every shot. Studio rounds each duration to the closest supported frame count. The existing timeline joins the clips with hard cuts. Choose **Original soundtrack** for LTX2 audio or **Silent** for silent models. Azure narration replaces any original audio and adjusts playback speed to fit each measured voice track.
 
 Change **Output** to reuse the current storyboard and measured voice tracks in an empty timeline. If the destination contains a different saved plan, choose **Use previous storyboard** and confirm replacement. **Regenerate voice** requests fresh speech without running the planner or the video model. Use the microphone button to preview or download a scene's WAV. Animated screens with changed narration need rendering again for timing and captions. **Regenerate output** renders fresh clips using saved voice tracks. **Assemble MP4** reuses completed clips and can apply new narration to existing GPU footage.
 
 Release the API and frontend together. Studio reuses existing Azure OpenAI and optional Speech settings. The screens renderer needs no GPU deployment. Keep the browser open for rendering and download the finished MP4 before clearing site data.
+
+### Narration cues and transitions
+
+Choose **Edit** on a screen. Enter a short, distinctive phrase from its narration in **Narration cue**
+for a block or an individual chart entry. The first matching phrase triggers the reveal. Leave the field
+empty for automatic timing. A missing phrase shows a warning and uses automatic timing.
+Choose **One at a time** for independent block cues. **By row** and **Together** share the earliest cue
+within each group. Keep items in spoken order.
+
+The browser estimates word positions from word lengths and the voiced portions of the saved recording.
+The speech services provide audio without word timestamps, so timing can differ from the spoken phrase.
+Captions-only output uses the planned duration. Choose **Fade**, **Slide** or **Zoom** under **Transition**.
+Transitions use each screen's own frames and meet on a shared background, keeping audio and duration intact.
+
+### Animated components
+
+Choose **Video Studio > Animated screens** and describe the data, sequence or milestones in the brief.
+Use **Plan scenes**, edit a screen and pick the **Style** for each item. Reuse saved narration by editing
+only the visuals and then rendering output. Animations use the scene clock and finish before the closing fade.
+
+| Style | Input |
+| --- | --- |
+| Animated counter | One nonnegative target such as GBP 1,250.50 or 42%. The count starts at zero. |
+| Bar, line and area charts | Two to four categories with nonnegative decimal values in the same unit. Put the unit in the subtitle. |
+| Pie chart | Two to four parts of a whole with a positive total. Slice sizes use the relative values. |
+| Dashboard | Two to four indicators with formatted values. |
+| Timeline | Two to four dates or milestones in display order. |
+| Flow diagram | Two to four stages and their actions, connected from left to right. |
+
+Screens with a chart, dashboard, timeline or diagram can use up to two rows. A row containing one of
+these components can hold up to two items. Give a graphic its own row for longer labels or a presenter.
+For charts use a decimal point and omit grouping separators. For formatted text or negative figures,
+use dashboard indicators. Check generated values against the brief before publishing.
 
 ## Multi-scene timelines
 
