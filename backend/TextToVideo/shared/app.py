@@ -102,10 +102,22 @@ def create(request: Generation, owner=Depends(authenticate)):
         raise HTTPException(429, str(error)) from None
 
 
+class MuseTalkQuality(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    audioOffsetMs: int = Field(default=0, ge=-300, le=300)
+    cropOffsetPx: int = Field(default=0, ge=-20, le=20)
+    blendStrength: int = Field(default=100, ge=0, le=100)
+    stabilization: int = Field(default=45, ge=0, le=100)
+    skinMatching: bool = True
+    jawBlending: bool = True
+
+
 class Presenter(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     portrait: str | None = Field(default=None, min_length=4, max_length=1000000)
     profile: Literal['female', 'male']
+    quality: MuseTalkQuality | None = None
+    referenceFrame: int = Field(default=0, ge=0, le=2147483647)
     pcm: str = Field(min_length=4, max_length=640000)
     prompt: str = Field(default='A presenter speaks directly to the camera. The lips part immediately and repeatedly open, round and close with the spoken syllables. The jaw moves with the speech, showing glimpses of teeth. Natural blinks. Continuous close-up.', min_length=1, max_length=2000)
     seed: int = Field(default=42, ge=0, le=2147483647)
@@ -116,6 +128,10 @@ def create_presenter(request: Presenter, owner=Depends(authenticate)):
     model = os.environ.get('VIDEO_MODEL')
     if model not in ('longcat', 'musetalk'):
         raise HTTPException(404, 'Presenter unavailable')
+    if request.quality is not None and model != 'musetalk':
+        raise HTTPException(422, 'Quality settings require MuseTalk')
+    if request.referenceFrame and (model != 'musetalk' or request.portrait is not None):
+        raise HTTPException(422, 'Frame offsets require a bundled MuseTalk presenter')
     if request.portrait is not None:
         from presenter_media import decode_portrait
         try:

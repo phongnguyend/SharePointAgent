@@ -15,7 +15,7 @@ class PresenterSyncTests(unittest.TestCase):
         for name in ('MuseTalk', 'LongCat'):
             config = json.loads((ROOT / name / 'weights.json').read_text())
             api, azure = Mock(), Mock()
-            sources = [config, config['base']] if name == 'LongCat' else [config, config['vae'], config['whisper']]
+            sources = [config, config['base']] if name == 'LongCat' else [config, config['vae'], config['whisper']] + config['tracking']
             api.model_info.side_effect = [
                 SimpleNamespace(sha=source['revision'], siblings=[
                     SimpleNamespace(rfilename=path, lfs=True) for path in source['files']
@@ -26,6 +26,8 @@ class PresenterSyncTests(unittest.TestCase):
             paths = [call.args[2] for call in azure.stream_weight.call_args_list]
             self.assertEqual(len(paths), len(set(paths)))
             if name == 'MuseTalk':
+                self.assertIn('dw-ll_ucoco_384.onnx', paths)
+                self.assertIn('bisenet_resnet_34.onnx', paths)
                 self.assertIn('vae/config.json', paths)
                 self.assertIn('whisper/config.json', paths)
                 self.assertIn('musetalkV15/unet.pth', paths)

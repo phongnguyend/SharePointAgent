@@ -184,6 +184,7 @@ def sync_rife(api, directory, azure):
 def sync_presenter(api, config, directory, azure):
     sources = [('', config), ('', config['base'])] if 'base' in config else [
         ('', config), ('vae/', config['vae']), ('whisper/', config['whisper'])]
+    sources.extend(('', source) for source in config.get('tracking', []))
     for prefix, source in sources:
         info = api.model_info(source['repo'], revision=source['revision'], files_metadata=True)
         files = {item.rfilename: item for item in info.siblings}

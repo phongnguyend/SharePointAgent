@@ -182,6 +182,14 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.timeline-controls {
+  flex-wrap: wrap;
+}
+.timeline-controls button.timeline-refresh {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-size: 12px;
+}
 .timeline-controls button {
   min-width: 28px;
   padding: 6px;

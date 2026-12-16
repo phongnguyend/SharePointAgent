@@ -1,3 +1,4 @@
+import { drivingSamples, loadQuality } from './museTalkQuality'
 import type { PresenterTimer } from './presenterTiming'
 import { BlobSource, CanvasSink, Input, MP4 } from 'mediabunny'
 import { presenterPrompt, type PresenterModel, type PresenterSettings } from '../api/videoPlaygroundClient'
@@ -36,24 +37,33 @@ export function presenterWindows(samples: Float32Array, fps = screenFps) {
 }
 
 export async function preparePortraits(model: PresenterModel, profile: 'female' | 'male', samples: Float32Array, narration: string,
-  signal: AbortSignal, report: (percent: number) => void, timer?: PresenterTimer) {
+  signal: AbortSignal, report: (percent: number) => void, timer?: PresenterTimer, seed = 42) {
   const prompt = model === 'longcat' ? presenterPrompt(samples.length <= 10 * speechRate ? narration : '') : ''
-  const shots = await generateShots(model, profile, samples, signal, report, { prompt, seed: 42 }, screenFps, timer)
+  const quality = model === 'musetalk' ? loadQuality() : undefined
+  const shots = await generateShots(model, profile, samples, signal, report, { prompt, seed, quality }, screenFps, timer)
   return decodePortraits(shots, speechFrames(samples.length), leadSamples * screenFps / speechRate, signal)
 }
 
 export async function generateShots(model: PresenterModel, profile: 'female' | 'male', samples: Float32Array,
   signal: AbortSignal, report: (percent: number) => void, settings: PresenterSettings, fps: number, timer?: PresenterTimer) {
   const samplesPerFrame = speechRate / fps
-  const windows = presenterWindows(samples, fps)
+  const offset = model === 'musetalk' ? settings.quality?.audioOffsetMs ?? 0 : 0
+  const driving = drivingSamples(samples, offset)
+  if (offset && settings.quality) {
+    settings = { ...settings, quality: { ...settings.quality, audioOffsetMs: 0 } }
+  }
+  const windows = presenterWindows(driving, fps)
   timer?.plan(windows.map(({ start, end }) => Math.min(samples.length, end * samplesPerFrame) - start * samplesPerFrame))
   const clips: Blob[] = []
   for (const { start, end } of windows) {
     signal.throwIfAborted()
     const index = clips.length
-    const pcm = samples.subarray(start * samplesPerFrame, end * samplesPerFrame)
+    const pcm = driving.subarray(start * samplesPerFrame, end * samplesPerFrame)
+    // Use the absolute audio position including the overlap, on the 25 fps reference clock.
+    const shot = model === 'musetalk' && !settings.portrait && start > 0
+      ? { ...settings, referenceFrame: Math.round(start * 25 / fps) } : settings
     clips.push(await generatePresenter(model, profile, pcm, signal,
-      percent => report(Math.floor(0.9 * (index * 100 + percent) / windows.length)), settings, timer))
+      percent => report(Math.floor(0.9 * (index * 100 + percent) / windows.length)), shot, timer))
   }
   timer?.update('Composing')
   report(90)

@@ -1,5 +1,5 @@
 import { presenterTimer, type Timing } from './presenterTiming'
-import { getVideoOptions } from '../api/videoPlaygroundClient'
+import { getVideoOptions, presenterSeed } from '../api/videoPlaygroundClient'
 import { preparePortraits } from './studioPortraits'
 import { humanProfile, portraitPresenter, presenterNames, type Scene } from './timelineJobs'
 import type { createHuman } from './humanPresenter'
@@ -120,8 +120,10 @@ export async function prepareNarration(scenes: Scene[], voice: string, signal: A
 }
 
 export async function renderScreens(scenes: Scene[], signal: AbortSignal, save: (next: Scene[]) => Promise<void>,
-  report: (index: number, progress: number) => void, voice: string, onTiming?: (value: Timing) => void) {
-  if (scenes.every(scene => scene.clip && scene.studio?.voice === voice)) {
+  report: (index: number, progress: number) => void, voice: string, onTiming?: (value: Timing) => void,
+  refreshIds?: ReadonlySet<string>) {
+  const pending = scenes.filter(scene => refreshIds ? refreshIds.has(scene.id) : !scene.clip || scene.studio?.voice !== voice)
+  if (!pending.length) {
     return scenes
   }
   if (!await canEncodeVideo('avc', { width, height, frameRate: fps, bitrate: 5000000 })) {
@@ -129,8 +131,7 @@ export async function renderScreens(scenes: Scene[], signal: AbortSignal, save: 
   }
   if (voice) {
     await ensureAac()
-    const pending = scenes.filter(scene => scene.presenter && (!scene.clip || scene.studio?.voice !== voice))
-    const profiles = pending.map(scene => portraitPresenter(scene.presenter))
+    const profiles = pending.filter(scene => scene.presenter).map(scene => portraitPresenter(scene.presenter))
     const models = new Set(profiles.flatMap(profile => profile ? [profile.model] : []))
     if (models.size) {
       const options = await getVideoOptions(signal)
@@ -145,8 +146,7 @@ export async function renderScreens(scenes: Scene[], signal: AbortSignal, save: 
     }
   }
   // The timeline has one selected profile. Share its rig across all presenter screens.
-  const profile = humanProfile(scenes.find(scene => humanProfile(scene.presenter) &&
-    (!scene.clip || scene.studio?.voice !== voice))?.presenter)
+  const profile = humanProfile(pending.find(scene => humanProfile(scene.presenter))?.presenter)
   let human: Awaited<ReturnType<typeof createHuman>> | undefined
   if (profile && voice) {
     const { createHuman } = await import('./humanPresenter')
@@ -161,13 +161,14 @@ export async function renderScreens(scenes: Scene[], signal: AbortSignal, save: 
     }
   }
   try {
-    return await renderClips(scenes, signal, save, report, voice, onTiming, human)
+    return await renderClips(scenes, new Set(pending), refreshIds ? presenterSeed() : 42, signal, save, report, voice, onTiming, human)
   } finally {
     human?.dispose(true)
   }
 }
 
-async function renderClips(scenes: Scene[], signal: AbortSignal, save: (next: Scene[]) => Promise<void>,
+async function renderClips(scenes: Scene[], pending: Set<Scene>, seed: number,
+  signal: AbortSignal, save: (next: Scene[]) => Promise<void>,
   report: (index: number, progress: number) => void, voice: string, onTiming?: (value: Timing) => void,
   human?: Awaited<ReturnType<typeof createHuman>>) {
   const canvas = document.createElement('canvas')
@@ -177,7 +178,7 @@ async function renderClips(scenes: Scene[], signal: AbortSignal, save: (next: Sc
   const current = scenes.slice()
   for (const [index, scene] of scenes.entries()) {
     signal.throwIfAborted()
-    if (scene.clip && scene.studio?.voice === voice) {
+    if (!pending.has(scene)) {
       continue
     }
     report(index, 0)
@@ -191,7 +192,7 @@ async function renderClips(scenes: Scene[], signal: AbortSignal, save: (next: Sc
     const timer = portraitSpec && speech && onTiming ? presenterTimer(onTiming, portraitSpec.model, index + 1) : undefined
     const portraits = portraitSpec && speech
       ? await preparePortraits(portraitSpec.model, portraitSpec.profile, speech.getChannelData(0), screen.narration,
-        signal, percent => report(index, percent), timer)
+        signal, percent => report(index, percent), timer, seed)
       : undefined
     const motion = useAudio2Face && speech ? await animateSpeech(scene.speech!.wav, signal) : undefined
     signal.throwIfAborted()
@@ -238,6 +239,7 @@ async function renderClips(scenes: Scene[], signal: AbortSignal, save: (next: Sc
     } finally {
       await portraits?.return()
     }
+    signal.throwIfAborted()
     current[index] = { ...scene, studio: screen, settings: { ...scene.settings, frames }, clip: new Blob([target.buffer!], { type: 'video/mp4' }) }
     await save(current.slice())
     timer?.finish()

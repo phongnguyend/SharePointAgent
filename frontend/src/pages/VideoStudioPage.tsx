@@ -153,7 +153,7 @@ export default function VideoStudioPage({ active }: { active: boolean }) {
                 </span>}
                 {model === 'screens' && presenter && narration !== 'off' && <span className="video-meta">
                   {portraitModel === 'musetalk'
-                    ? 'MuseTalk syncs the mouth to narration on a still portrait. Studio splits long narration into overlapping clips automatically.'
+                    ? 'New renders use the defaults saved in Presenters > MuseTalk > Advanced settings. Long narration is split automatically.'
                     : portraitModel === 'longcat'
                       ? 'LongCat animates a photorealistic presenter. Longer narration is split into overlapping clips of up to 10 seconds each.'
                       : humanProfile(presenter)

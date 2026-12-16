@@ -1,3 +1,4 @@
+import { matchesSpeech, speechFrames } from './screenTiming'
 import { ApiError } from '../api/http'
 import { createVideo, deleteVideo, downloadVideo, getVideo, type PresenterModel, type VideoSettings } from '../api/videoPlaygroundClient'
 import type { SpeechTrack } from './screenTiming'
@@ -44,6 +45,33 @@ export function assignPresenters(scenes: Scene[], choice?: Presenter) {
     }
     return studio === scene.studio ? scene : { ...scene, studio }
   })
+}
+
+export function canRenderPresenter(scene: Scene, voice: string) {
+  return !!scene.presenter && !!voice && matchesSpeech(scene, voice)
+}
+
+// Start with the saved project. Changing the presenter selector can invalidate
+// other clips in the editor, but a targeted refresh must not discard them.
+export function presenterPass(saved: Scene[], selected: Scene[], voice: string) {
+  if (!selected.length || selected.some(scene => !canRenderPresenter(scene, voice))) {
+    throw new Error('Generate matching narration for the selected presenter screens first.')
+  }
+  const targets = new Map(selected.map(scene => [scene.id, scene]))
+  const source = saved.map(original => {
+    const scene = targets.get(original.id)
+    if (!scene) {
+      return original
+    }
+    return {
+      ...scene, clip: undefined, studio: { ...scene.studio!, voice },
+      settings: { ...scene.settings, frames: speechFrames(scene.speech!.samples) },
+    }
+  })
+  // Until an individual encode succeeds, keep both its old clip and metadata.
+  const checkpoint = (rendered: Scene[]) => rendered.map((scene, index) =>
+    targets.has(scene.id) && scene.clip ? scene : saved[index])
+  return { source, ids: new Set(targets.keys()), checkpoint }
 }
 
 export async function openTimeline() {

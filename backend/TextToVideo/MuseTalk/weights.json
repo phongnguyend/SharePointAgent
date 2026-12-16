@@ -1,7 +1,7 @@
 {
   "repo": "TMElyralab/MuseTalk",
   "revision": "b32b9e5e6dcb70f4c9206ca35d094a6e9eec5975",
-  "format": "v15-fp16",
+  "format": "v15-fp16-track-v1",
   "files": ["musetalkV15/musetalk.json", "musetalkV15/unet.pth", "LICENSE.txt", "NOTICE"],
   "vae": {
     "repo": "stabilityai/sd-vae-ft-mse",
@@ -12,5 +12,17 @@
     "repo": "openai/whisper-tiny",
     "revision": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
     "files": ["config.json", "preprocessor_config.json", "model.safetensors"]
-  }
+  },
+  "tracking": [
+    {
+      "repo": "yzd-v/DWPose",
+      "revision": "1a7144101628d69ee7a3768d1ee3a094070dc388",
+      "files": ["dw-ll_ucoco_384.onnx"]
+    },
+    {
+      "repo": "facefusion/models-3.0.0",
+      "revision": "728b9659bd9691bf32cbf7f61af478d94b7ba81e",
+      "files": ["bisenet_resnet_34.onnx"]
+    }
+  ]
 }

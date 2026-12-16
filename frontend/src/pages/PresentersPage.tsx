@@ -1,3 +1,6 @@
+import { MuseTalkSettings } from './MuseTalkSettings'
+import { MuseTalkPreview } from './MuseTalkPreview'
+import { loadQuality, presetName, type MuseTalkQuality } from './museTalkQuality'
 import { useSearchParams } from 'react-router-dom'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Dices, Download, Play, Square, UserRound } from 'lucide-react'
@@ -13,7 +16,7 @@ import { presenterTimer, type Timing } from './presenterTiming'
 import './PresentersPage.css'
 
 type Speech = { audio: Blob; samples: Float32Array }
-type Clip = { timing: Timing; blob: Blob; profile: string; seed: number; prompt: string }
+type Clip = { source: Blob; quality?: MuseTalkQuality; timing: Timing; blob: Blob; profile: string; seed: number; prompt: string }
 
 function useMediaUrl(blob?: Blob) {
   const [url, setUrl] = useState<string>()
@@ -116,6 +119,8 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
   const [profile, setProfile] = useState<'female' | 'male'>('female')
   const [seed, setSeed] = useState('42')
   const [speech, setSpeech] = useState<Speech>()
+  const [quality, setQuality] = useState(loadQuality)
+  const [comparison, setComparison] = useState(-1)
   const [clips, setClips] = useState<Clip[]>([])
   const [index, setIndex] = useState(0)
   const [timing, setTiming] = useState<Timing>()
@@ -125,6 +130,9 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
   const video = useRef<HTMLVideoElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const clip = clips[index]
+  const comparisons = clips.map((item, i) => ({ item, i })).filter(({ item, i }) => i !== index && item.source === clip?.source)
+  const other = comparisons.find(entry => entry.i === comparison)?.item
+  const otherUrl = useMediaUrl(other?.blob)
   const videoUrl = useMediaUrl(clip?.blob)
   const audioUrl = useMediaUrl(speech?.audio)
   const dialogue = upload ? '' : line.trim()
@@ -186,7 +194,8 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
       const multi = source.samples.length > 10 * speechRate
       // Without word timestamps, let each clip's audio supply its dialogue.
       const motion = multi && !isMuseTalk && custom === undefined ? presenterPrompt('') : prompt
-      const settings = { seed: nextSeed, prompt: motion, portrait: usePhoto ? portrait : undefined }
+      const settings = { seed: nextSeed, prompt: motion, portrait: usePhoto ? portrait : undefined,
+        quality: isMuseTalk ? quality : undefined }
       const report = (percent: number) => setStatus(percent ? 'Rendering ' + percent + '%' : 'Queued')
       setStatus('Submitting')
       let blob: Blob
@@ -198,8 +207,9 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
         blob = await generatePresenter(model, profile, source.samples, signal, report, settings, timer)
       }
       signal.throwIfAborted()
-      const rendered = { timing: timer.finish(), seed: nextSeed, prompt: motion, blob, profile: usePhoto ? 'custom' : profile }
+      const rendered = { source: source.audio, quality: settings.quality, timing: timer.finish(), seed: nextSeed, prompt: motion, blob, profile: usePhoto ? 'custom' : profile }
       setClips(previous => [rendered, ...previous.slice(0, 2)])
+      setComparison(-1)
       setIndex(0)
     } catch (cause) {
       if (!signal.aborted) {
@@ -292,7 +302,10 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
                 <label>Seed<input type="number" min={0} max={2147483647} value={seed} onChange={e => setSeed(e.target.value)} /></label>
                 {!isMuseTalk && <label>Inference steps<input type="text" readOnly value="8 · Distilled" /></label>}
               </div>
-              {isMuseTalk ? <span className="video-meta">Use one front-facing portrait. MuseTalk syncs the mouth to speech while the head and eyes stay still.</span>
+              {isMuseTalk && <MuseTalkSettings value={quality} change={setQuality} />}
+              {isMuseTalk ? <span className="video-meta">{usePhoto
+                ? 'Use one front-facing photo. Only the mouth moves on uploaded portraits.'
+                : 'The bundled presenters blink and move their heads as MuseTalk syncs their lips to the audio.'}</span>
                 : <details><summary>Motion prompt · {custom === undefined ? 'Studio default' : 'Custom'}</summary>
                   <textarea aria-label="Motion prompt" rows={5} maxLength={2000} value={prompt} onChange={e => setCustom(e.target.value)} />
                   <button type="button" onClick={() => setCustom(undefined)}>Reset to Studio prompt</button>
@@ -300,7 +313,7 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
             </fieldset>
             <div className="video-actions">
               {busy ? <button type="button" onClick={() => controller.current?.abort()}><Square size={14} />Cancel</button> : <>
-                <button type="button" className="primary" disabled={!valid} onClick={() => run(true)}><Play size={14} />Generate</button>
+                <button type="button" className="primary" disabled={!valid} onClick={() => run(true)}><Play size={14} />{isMuseTalk && clip && clip.source === speech?.audio && clip.seed === +seed ? 'Regenerate' : 'Generate'}</button>
                 <button type="button" disabled={!valid} onClick={() => {
                   const next = presenterSeed()
                   setSeed(String(next))
@@ -316,10 +329,28 @@ function PresenterRequest({ tab, model }: { tab: PlaygroundRequestTab; model: Pr
             {timing ? <PresenterTimingPanel timing={timing} /> : !busy && clip && <PresenterTimingPanel timing={clip.timing} />}
             <div className="video-stage">
               {clip ? <>
-                <label>Recent renders<select value={index} onChange={e => setIndex(+e.target.value)}>
-                  {clips.map((item, i) => <option key={i} value={i}>{i === 0 ? 'Latest' : 'Previous ' + i} · {item.profile} · Seed {item.seed}</option>)}
+                <label>Recent renders<select value={index} onChange={e => {
+                  setComparison(-1)
+                  setIndex(+e.target.value)
+                }}>
+                  {clips.map((item, i) => <option key={i} value={i}>{i === 0 ? 'Latest' : 'Previous ' + i} · {item.profile} · Seed {item.seed}{item.quality && ' · ' + presetName(item.quality)}</option>)}
                 </select></label>
-                <video ref={video} src={videoUrl} controls playsInline loop />
+                {clip.quality ? <>
+                  {comparisons.length ? <label>Compare with<select value={comparison} onChange={e => setComparison(+e.target.value)}>
+                    <option value={-1}>Single render</option>
+                    {comparisons.map(({ item, i }) => <option key={i} value={i}>
+                      {i === 0 ? 'Latest' : 'Previous ' + i} · {item.profile} · Seed {item.seed} · {presetName(item.quality!)}
+                    </option>)}
+                  </select></label> : <span className="video-meta">Render again with the same audio to compare results.</span>}
+                  <MuseTalkPreview master={video} url={videoUrl} otherUrl={otherUrl} quality={clip.quality} otherQuality={other?.quality} />
+                  <div className="muse-buttons">
+                    <button type="button" disabled={busy} onClick={() => {
+                      setSeed(String(clip.seed))
+                      setQuality(clip.quality!)
+                    }}>Use A settings and seed</button>
+                    {other && <span className="video-meta">Play or seek A to control both videos.</span>}
+                  </div>
+                </> : <video ref={video} src={videoUrl} controls playsInline loop />}
                 {clip.prompt && <details><summary>Rendered prompt</summary><p>{clip.prompt}</p></details>}
               </> : <div className="video-empty"><UserRound size={36} />
                 <strong>Test a speaking presenter</strong>

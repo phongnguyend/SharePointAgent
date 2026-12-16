@@ -80,6 +80,29 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(422, response.status_code)
         self.assertEqual(202, self.client.post(endpoint, headers=self.headers, json=body).status_code)
 
+    def test_quality_settings_are_bounded_and_musetalk_only(self):
+        endpoint = '/v1/videos/presenter'
+        body = {'profile': 'female', 'pcm': 'AQI=', 'quality': {'audioOffsetMs': -300, 'cropOffsetPx': 20}}
+        with patch.dict(os.environ, VIDEO_MODEL='longcat'):
+            self.assertEqual(422, self.client.post(endpoint, headers=self.headers, json=body).status_code)
+        with patch.dict(os.environ, VIDEO_MODEL='musetalk'):
+            for invalid in ({'audioOffsetMs': 301}, {'cropOffsetPx': -21}, {'blendStrength': 101},
+                            {'stabilization': -1}, {'skinMatching': 1}, {'jawBlending': 'yes'}, {'other': 1}):
+                response = self.client.post(endpoint, headers=self.headers, json={**body, 'quality': invalid})
+                self.assertEqual(422, response.status_code)
+            self.assertEqual(202, self.client.post(endpoint, headers=self.headers, json=body).status_code)
+
+    def test_reference_frame_requires_bundled_musetalk(self):
+        endpoint = '/v1/videos/presenter'
+        body = {'profile': 'female', 'pcm': 'AQI=', 'referenceFrame': 246}
+        with patch.dict(os.environ, VIDEO_MODEL='longcat'):
+            self.assertEqual(422, self.client.post(endpoint, headers=self.headers, json=body).status_code)
+        with patch.dict(os.environ, VIDEO_MODEL='musetalk'):
+            for invalid in ({'referenceFrame': -1}, {'portrait': 'AAAA'}):
+                response = self.client.post(endpoint, headers=self.headers, json={**body, **invalid})
+                self.assertEqual(422, response.status_code)
+            self.assertEqual(202, self.client.post(endpoint, headers=self.headers, json=body).status_code)
+
     def wait_finished(self, key):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:

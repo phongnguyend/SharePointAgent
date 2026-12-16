@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Download, Film, Mic, Pause, Pencil, Play, Plus, Trash2, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, RefreshCw, Film, Mic, Pause, Pencil, Play, Plus, Trash2, UserRound } from 'lucide-react'
 import { API_BASE, signedInAccount } from '../auth'
 import { ApiError } from '../api/http'
 import { deleteVideo, type VideoSettings } from '../api/videoPlaygroundClient'
 import { Modal } from '../components/Modal'
 import { ErrorBanner } from '../components/ui'
-import { assignPresenters, openTimeline, presenterLabel, renderTimeline, timelineData, type Scene } from './timelineJobs'
+import { assignPresenters, canRenderPresenter, openTimeline, presenterLabel, presenterPass, renderTimeline, timelineData, type Scene } from './timelineJobs'
 import { matchesSpeech, screenFps, speechFrames, speechRate } from './screenTiming'
 import { automaticVoice, outputFrames, planVideo, studioFps, timelineVoice } from './studioPlan'
 import { PresenterTimingPanel } from './PresenterTimingPanel'
@@ -65,6 +65,7 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
   const planned = studio ? scenes.reduce((sum, scene) => sum + scene.studio!.seconds, 0) : 0
   const selectedVoice = !narrated ? '' : narration === 'auto' ? automaticVoice(scenes) : narration
   const hasVoice = (s: Scene) => narrated && !!selectedVoice && matchesSpeech(s, selectedVoice)
+  const presenterScenes = screens ? scenes.filter(scene => scene.presenter) : []
   const measured = scenes.filter(hasVoice).length
   const needsVoice = narrated && measured < scenes.length
   const changeAudio = screens && scenes.some(s => s.clip && s.studio?.voice !== (selectedVoice || ''))
@@ -280,6 +281,28 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
     setPreview({ blob, name: model + '-timeline.mp4' })
   }
 
+  function regeneratePresenters(selected: Scene[]) {
+    void perform('Rendering', async signal => {
+      const voice = selectedVoice || ''
+      const { source, ids, checkpoint } = presenterPass(sourceScenes, selected, voice)
+      setProgress('Preparing presenter...')
+      const { renderScreens } = await import('./renderScreens')
+      const rendered = await renderScreens(source, signal, next => save(checkpoint(next)), (index, percent) => {
+        setProgress('Rendering presenter on screen ' + (index + 1) + ' · ' + percent + '%')
+      }, voice, setTiming, ids)
+      signal.throwIfAborted()
+      if (selected.length === 1) {
+        const index = rendered.findIndex(scene => scene.id === selected[0].id)
+        setPreview({ blob: rendered[index].clip!, name: model + '-scene-' + (index + 1) + '.mp4' })
+      } else if (rendered.every(scene => scene.clip && scene.studio?.voice === voice) && !needsVoice) {
+        setProgress('Joining scenes...')
+        const { joinScenes } = await import('./joinScenes')
+        const blob = await joinScenes(rendered, fps, true, signal, false)
+        setPreview({ blob, name: model + '-timeline.mp4' })
+      }
+    })
+  }
+
   function render(regenerate = false) {
     const source = regenerate ? scenes.map(scene => ({
       ...scene, clip: undefined,
@@ -391,6 +414,11 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
               {studio && <span className="studio-summary">{model === 'screens' ? scene.studio?.narration : scene.settings.prompt}</span>}
             </div>
             <div className="timeline-controls">
+              {screens && scene.presenter && <button type="button" className="timeline-refresh"
+                aria-label={'Regenerate presenter for ' + name}
+                title={hasVoice(scene) ? 'Reuse saved voice and refresh only this screen' : 'Generate voice for this screen first'}
+                disabled={!!busy || !!draft || !canRenderPresenter(scene, selectedVoice || '')}
+                onClick={() => regeneratePresenters([scene])}><RefreshCw size={14} />Regenerate presenter</button>}
               {hasVoice(scene) && <button type="button" title={'Preview voice for ' + name} disabled={!!busy}
                 onClick={() => setPreview({ blob: scene.speech!.wav, name: 'voice-' + (index + 1) + '.wav' })}><Mic size={14} /></button>}
               {scene.clip && !changeAudio && <button type="button" title={'Preview ' + name} disabled={!!busy}
@@ -426,6 +454,10 @@ export function VideoTimeline({ model, configured, settings, valid, active, load
         {narrated && scenes.length > 0 && <button type="button" disabled={!!busy || !!draft}
           onClick={() => void perform('Rendering', signal => produce(scenes, signal, 'voice'))}>
           <Mic size={15} />{needsVoice ? 'Generate voice' : 'Regenerate voice'}</button>}
+        {presenterScenes.length > 1 && <button type="button"
+          title="Reuse saved voices and refresh only screens with a presenter"
+          disabled={!!busy || !!draft || presenterScenes.some(scene => !canRenderPresenter(scene, selectedVoice || ''))}
+          onClick={() => regeneratePresenters(presenterScenes)}><RefreshCw size={15} />Regenerate all presenters</button>}
         {studio && complete && !changeAudio && <button type="button" title={screens ? 'Render all screens again' : 'Generate all shots again with new seeds'} disabled={!!busy || !!draft || !configured || needsVoice}
           onClick={() => render(true)}>Regenerate output</button>}
         <button type="button" className="primary" disabled={!scenes.length || needsVoice || !!busy || !!editing || !!draft || (!configured && !complete)}

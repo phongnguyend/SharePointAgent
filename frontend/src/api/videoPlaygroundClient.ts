@@ -1,3 +1,4 @@
+import type { MuseTalkQuality } from '../pages/museTalkQuality'
 import { API_BASE, authorizedFetch } from '../auth'
 import { downloadBlob, request, toError } from './http'
 
@@ -15,7 +16,7 @@ export const deleteVideo = (model: string, id: string) => request<void>(jobPath(
 export const downloadVideo = (model: string, id: string, signal: AbortSignal) => downloadBlob(`${jobPath(model, id)}/content`, signal)
 
 export type PresenterModel = 'longcat' | 'musetalk'
-export type PresenterSettings = { portrait?: string; seed: number; prompt: string }
+export type PresenterSettings = { portrait?: string; seed: number; prompt: string; referenceFrame?: number; quality?: MuseTalkQuality }
 
 export function presenterSeed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff
@@ -32,7 +33,12 @@ export function createPresenter(model: PresenterModel, profile: 'female' | 'male
   const { prompt, seed, portrait } = settings
   return request<VideoJob>(base + '/' + model + '/jobs/presenter', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile, pcm, prompt: model === 'longcat' ? prompt : undefined, seed, portrait }), signal,
+    body: JSON.stringify({
+      profile, pcm, seed, portrait,
+      prompt: model === 'longcat' ? prompt : undefined,
+      quality: model === 'musetalk' ? settings.quality : undefined,
+      referenceFrame: model === 'musetalk' && !portrait ? settings.referenceFrame : undefined,
+    }), signal,
   })
 }
 

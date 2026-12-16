@@ -63,7 +63,7 @@ test('LongCat uses the presenter route without LTX-only settings', async () => {
   const { bodies, responses } = await server.ssrLoadModule('/src/auth.ts')
   responses.push(202)
   await createPresenter('longcat', 'male', 'AQI=', new AbortController().signal, {
-    seed: 12, prompt: 'Hi', portrait: 'jpeg',
+    seed: 12, prompt: 'Hi', portrait: 'jpeg', quality: { audioOffsetMs: 5 },
   })
   assert.deepEqual(bodies.at(-1), { profile: 'male', pcm: 'AQI=', seed: 12, prompt: 'Hi', portrait: 'jpeg' })
 })
@@ -77,9 +77,49 @@ test('MuseTalk uses its dedicated route and omits motion prompts', async () => {
   })
   assert.equal(urls.at(-1), '/api/admin/video-playground/musetalk/jobs/presenter')
   assert.deepEqual(bodies.at(-1), { profile: 'female', pcm: 'AQI=', seed: 42, portrait: 'jpeg' })
+  responses.push(202)
+  await createPresenter('musetalk', 'female', 'AQI=', new AbortController().signal, {
+    seed: 42, prompt: '', referenceFrame: 246,
+  })
+  assert.deepEqual(bodies.at(-1), { profile: 'female', pcm: 'AQI=', seed: 42, referenceFrame: 246 })
   const { portraitPresenter, presenterLabel } = await server.ssrLoadModule('/src/pages/timelineJobs.ts')
   assert.deepEqual(portraitPresenter('musetalk-male'), { model: 'musetalk', profile: 'male' })
   assert.match(presenterLabel('musetalk-female'), /Female presenter .*MuseTalk/)
+})
+
+test('MuseTalk preferences and long narration offsets preserve the original signal', async () => {
+  const { presets, presetName, loadQuality, saveQuality, drivingSamples } = await server.ssrLoadModule('/src/pages/museTalkQuality.ts')
+  const { createPresenter } = await server.ssrLoadModule('/src/api/videoPlaygroundClient.ts?presenter')
+  const { bodies, responses } = await server.ssrLoadModule('/src/auth.ts')
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const store = new Map()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+  } })
+  try {
+    assert.deepEqual(loadQuality(), presets.Natural)
+    const quality = { ...presets.Smooth, audioOffsetMs: -10 }
+    saveQuality(quality)
+    assert.equal(presetName(loadQuality()), 'Custom')
+    responses.push(202)
+    await createPresenter('musetalk', 'female', 'AQI=', new AbortController().signal, {
+      seed: 42, prompt: '', quality: loadQuality(),
+    })
+    assert.deepEqual(bodies.at(-1).quality, quality)
+    saveQuality({ ...quality, stabilization: 101 })
+    assert.deepEqual(loadQuality(), presets.Natural)
+  } finally {
+    if (original) {
+      Object.defineProperty(globalThis, 'localStorage', original)
+    } else {
+      delete globalThis.localStorage
+    }
+  }
+  const samples = new Float32Array(300000)
+  samples[240000] = 1
+  assert.equal(drivingSamples(samples, -10).indexOf(1), 239760)
+  assert.equal(drivingSamples(samples, 10).indexOf(1), 240240)
+  assert.equal(samples.indexOf(1), 240000)
 })
 
 test('MuseTalk estimates use observed eight-frame batches across clips', async () => {
@@ -103,6 +143,37 @@ test('MuseTalk estimates use observed eight-frame batches across clips', async (
   timer.progress('running', 37)
   assert.equal(state.completed, 33)
   assert.equal(timer.finish().completed, 36)
+})
+
+test('presenter refresh reuses speech and preserves other clips and unfinished screens', async () => {
+  const { presenterPass } = await server.ssrLoadModule('/src/pages/timelineJobs.ts')
+  const { speechFrames } = await server.ssrLoadModule('/src/pages/screenTiming.ts')
+  const saved = ['a', 'b', 'c', 'd'].map((id, i) => ({
+    id, settings: { frames: speechFrames(24000) }, clip: i === 3 ? undefined : new Blob([id]),
+    studio: { narration: id, voice: 'voice', showPresenter: i % 2 === 0 },
+    speech: { voice: 'voice', text: id, samples: 24000, wav: new Blob([id]) },
+    presenter: i % 2 === 0 ? 'longcat-female' : undefined,
+  }))
+  const scenes = assignPresenters(saved, 'musetalk-female')
+  const single = presenterPass(saved, [scenes[2]], 'voice')
+  assert.deepEqual([...single.ids], ['c'])
+  assert.equal(single.source[0], saved[0])
+  assert.equal(single.source[2].speech, saved[2].speech)
+  assert.equal(single.source[2].settings.frames, saved[2].settings.frames)
+  assert.equal(single.source[2].presenter, 'musetalk-female')
+  assert.equal(single.source[2].clip, undefined)
+  assert.deepEqual(single.checkpoint(single.source), saved)
+  const bulk = presenterPass(saved, [scenes[0], scenes[2]], 'voice')
+  const rendered = bulk.source.slice()
+  rendered[0] = { ...rendered[0], clip: new Blob(['new']) }
+  const partial = bulk.checkpoint(rendered)
+  assert.equal(partial[0], rendered[0])
+  assert.deepEqual(partial.slice(1), saved.slice(1))
+  rendered[2] = { ...rendered[2], clip: new Blob(['new']) }
+  assert.deepEqual(bulk.checkpoint(rendered), [rendered[0], saved[1], rendered[2], saved[3]])
+  assert.throws(() => presenterPass(saved, [scenes[1]], 'voice'))
+  assert.throws(() => presenterPass(saved, [scenes[0]], 'different voice'))
+  assert.throws(() => presenterPass(saved, [{ ...scenes[0], speech: undefined }], 'voice'))
 })
 
 test('presenter placement follows each screen through edits, profile changes and reordering', () => {
