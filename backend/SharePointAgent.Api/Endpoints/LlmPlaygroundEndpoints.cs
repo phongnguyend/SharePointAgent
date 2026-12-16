@@ -41,7 +41,12 @@ public static class LlmPlaygroundEndpoints
         messages.Add(new { role = "user", content = input.Prompt });
         using var body = JsonContent.Create(new
         {
-            model, messages, stream = true, max_tokens = input.MaxTokens, temperature = input.Temperature
+            model,
+            messages,
+            stream = true,
+            stream_options = new { include_usage = true },
+            max_tokens = input.MaxTokens,
+            temperature = input.Temperature
         });
         return await LlmPlaygroundProxy.Forward(http, model, body, ct);
     }

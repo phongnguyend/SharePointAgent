@@ -91,6 +91,7 @@ public sealed class LlmPlaygroundTests
             Assert.Equal(new string(model[0], 32), request.Headers.Authorization.Parameter);
             Assert.Contains($"\"model\":\"{model}\"", await request.Content!.ReadAsStringAsync(ct));
             Assert.Contains("\"stream\":true", await request.Content!.ReadAsStringAsync(ct));
+            Assert.Contains("\"stream_options\":{\"include_usage\":true}", await request.Content.ReadAsStringAsync(ct));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("data: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream")

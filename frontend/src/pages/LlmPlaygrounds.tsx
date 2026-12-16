@@ -1,6 +1,6 @@
 import { useCallback, useId, useState } from 'react'
 import { Bot, Play, Square } from 'lucide-react'
-import { generateText, isLlmConfigured, type LlmModel } from '../api/llmPlaygroundClient'
+import { generateText, isLlmConfigured, type LlmModel, type LlmUsage } from '../api/llmPlaygroundClient'
 import { PlaygroundRequestTabs, type PlaygroundRequestTab } from '../components/PlaygroundRequestTabs'
 import { ErrorBanner } from '../components/ui'
 import { useModelRequest } from './useModelRequest'
@@ -46,12 +46,20 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
   const [temperature, setTemperature] = useState(0.7)
   const [maxTokens, setMaxTokens] = useState(1024)
   const [answer, setAnswer] = useState('')
+  const [metrics, setMetrics] = useState<LlmUsage & { elapsedMs: number }>()
 
   const valid = !!prompt.trim()
   function generate() {
     void run('Generating text…', async signal => {
       setAnswer('')
-      await generateText(model, { prompt, instructions, temperature, maxTokens }, signal, text => setAnswer(value => value + text))
+      setMetrics(undefined)
+      const start = performance.now()
+      const { usage, truncated } = await generateText(model, { prompt, instructions, temperature, maxTokens }, signal,
+        text => setAnswer(value => value + text))
+      setMetrics({ ...usage, elapsedMs: performance.now() - start })
+      if (truncated) {
+        throw new Error('The response reached the token limit.')
+      }
     })
   }
 
@@ -94,6 +102,12 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
               <div className="decision-panel-heading"><h3>Response</h3>
                 <span role="status">{status}</span>
               </div>
+              {metrics && <dl className="llm-metrics" aria-label="Response metrics">
+                <div><dt>Response time</dt><dd>{metrics.elapsedMs < 1000
+                  ? `${Math.round(metrics.elapsedMs)} ms` : `${(metrics.elapsedMs / 1000).toFixed(2)} s`}</dd></div>
+                <div><dt>Input tokens</dt><dd>{metrics.inputTokens?.toLocaleString() ?? '—'}</dd></div>
+                <div><dt>Output tokens</dt><dd>{metrics.outputTokens?.toLocaleString() ?? '—'}</dd></div>
+              </dl>}
               {answer
                 ? <div className="llm-answer">{answer}</div>
                 : <div className="decision-response-empty">Generated text will appear here.</div>}

@@ -4,6 +4,7 @@ import { request, toError } from './http'
 const base = '/api/admin/llm-playground'
 
 export type LlmModel = 'gemma' | 'qwen4'
+export type LlmUsage = { inputTokens?: number; outputTokens?: number }
 
 export async function isLlmConfigured(model: LlmModel, signal: AbortSignal) {
   const options = await request<Record<LlmModel, boolean>>(base + '/options', { signal })
@@ -24,6 +25,8 @@ export async function generateText(model: LlmModel, input: { prompt: string; ins
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let pending = ''
   let received = false
+  let truncated = false
+  const usage: LlmUsage = {}
   try {
     while (true) {
       const { value, done } = await reader.read()
@@ -36,18 +39,28 @@ export async function generateText(model: LlmModel, input: { prompt: string; ins
         }
         const data = line.slice(5).trim()
         if (data === '[DONE]') {
-          if (!received) {
+          if (!received && !truncated) {
             throw new Error('The model returned no text. Try increasing the token limit.')
           }
-          return
+          return { usage, truncated }
         }
-        const choice = JSON.parse(data).choices?.[0]
+        const chunk = JSON.parse(data)
+        // The final usage event can have no choices, even after a length stop.
+        const inputTokens = chunk.usage?.prompt_tokens
+        const outputTokens = chunk.usage?.completion_tokens
+        if (Number.isSafeInteger(inputTokens) && inputTokens >= 0) {
+          usage.inputTokens = inputTokens
+        }
+        if (Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
+          usage.outputTokens = outputTokens
+        }
+        const choice = chunk.choices?.[0]
         if (choice?.delta?.content) {
           received = true
           append(choice.delta.content)
         }
         if (choice?.finish_reason === 'length') {
-          throw new Error('The response reached the token limit.')
+          truncated = true
         }
       }
       if (done) {
