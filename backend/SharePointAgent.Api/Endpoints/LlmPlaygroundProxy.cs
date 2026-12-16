@@ -7,12 +7,12 @@ internal static class LlmPlaygroundProxy
 {
     private const string ResponseType = "text/event-stream";
 
-    internal static async Task<IResult> Forward(HttpContext http, HttpContent body, CancellationToken ct)
+    internal static async Task<IResult> Forward(HttpContext http, string model, HttpContent body, CancellationToken ct)
     {
-        var endpoint = LlmEndpoint.Read(http.RequestServices.GetRequiredService<IConfiguration>());
+        var endpoint = LlmEndpoint.Read(http.RequestServices.GetRequiredService<IConfiguration>(), model);
         if (endpoint is null)
         {
-            return Results.Conflict(new { error = "Configure the Gemma endpoint and key on the API server." });
+            return Results.Conflict(new { error = $"Configure the {model} endpoint and key on the API server." });
         }
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint.Root, "v1/chat/completions")) { Content = body };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Key);

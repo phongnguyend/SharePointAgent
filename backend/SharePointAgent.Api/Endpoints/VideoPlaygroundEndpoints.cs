@@ -60,15 +60,15 @@ public static class VideoPlaygroundEndpoints
             {
                 return Results.BadRequest(new { error = "The video brief exceeds 32,000 characters. Split it into smaller parts." });
             }
-            if (string.IsNullOrWhiteSpace(brief.Prompt) || brief.Director is not (null or "azure" or "gemma") ||
+            if (string.IsNullOrWhiteSpace(brief.Prompt) || brief.Director is not (null or "azure" or "gemma" or "qwen4") ||
                 brief.Engine is not ("screens" or "wan21" or "self-forcing" or "ltx2"))
             {
                 return Results.BadRequest(new { error = "Enter a brief of up to 32,000 characters and select a Studio engine." });
             }
             try
             {
-                var director = brief.Director == "gemma"
-                    ? context.RequestServices.GetRequiredKeyedService<IVideoDirector>("gemma")
+                var director = brief.Director is "gemma" or "qwen4"
+                    ? context.RequestServices.GetRequiredKeyedService<IVideoDirector>(brief.Director)
                     : context.RequestServices.GetRequiredService<IVideoDirector>();
                 return Results.Ok(await director.PlanAsync(brief, ct));
             }
@@ -83,7 +83,12 @@ public static class VideoPlaygroundEndpoints
             catch (Exception error) when (error is InvalidOperationException or JsonException or System.ClientModel.ClientResultException
                 or Azure.Identity.AuthenticationFailedException or HttpRequestException)
             {
-                var name = brief.Director == "gemma" ? "Gemma" : "Azure OpenAI";
+                var name = brief.Director switch
+                {
+                    "gemma" => "Gemma",
+                    "qwen4" => "Qwen4",
+                    _ => "Azure OpenAI"
+                };
                 var status = (error as System.ClientModel.ClientResultException)?.Status;
                 var reason = error switch
                 {

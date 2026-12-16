@@ -1,21 +1,46 @@
-import { useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Bot, Play, Square } from 'lucide-react'
-import { generateText, isGemmaConfigured } from '../api/llmPlaygroundClient'
+import { generateText, isLlmConfigured, type LlmModel } from '../api/llmPlaygroundClient'
 import { PlaygroundRequestTabs, type PlaygroundRequestTab } from '../components/PlaygroundRequestTabs'
 import { ErrorBanner } from '../components/ui'
 import { useModelRequest } from './useModelRequest'
 import './LlmPlaygrounds.css'
 
-const label = 'Gemma 4 · 26B-A4B'
+const tabs = [
+  { key: 'gemma', label: 'Gemma 4 · 26B-A4B', Icon: Bot },
+  { key: 'qwen4', label: 'Qwen4 · 35B-A3B', Icon: Bot },
+] as const
 
 export default function LlmPlaygrounds({ active }: { active: boolean }) {
-  return <PlaygroundRequestTabs label={label} active={active}>
-    {tab => <LlmRequest tab={tab} />}
-  </PlaygroundRequestTabs>
+  const [selected, setSelected] = useState<LlmModel>('gemma')
+  const id = useId()
+  return <div className="stack">
+    <div className="page-tabs page-tabs-secondary" role="tablist" aria-label="LLM playgrounds" onKeyDown={event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        return
+      }
+      event.preventDefault()
+      const current = tabs.findIndex(tab => tab.key === selected)
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+      const next = tabs[index].key
+      setSelected(next)
+      event.currentTarget.querySelector<HTMLButtonElement>(`[data-llm-tab="${next}"]`)?.focus()
+    }}>
+      {tabs.map(({ key, label, Icon }) => <button key={key} type="button" role="tab" id={`${id}-${key}`} data-llm-tab={key}
+        aria-controls={`${id}-${key}-panel`} aria-selected={selected === key} tabIndex={selected === key ? 0 : -1} onClick={() => setSelected(key)}><Icon size={15} />{label}</button>)}
+    </div>
+    {tabs.map(({ key, label }) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}`} hidden={selected !== key}>
+      <PlaygroundRequestTabs label={label} active={active && selected === key}>
+        {tab => <LlmRequest tab={tab} model={key} label={label} />}
+      </PlaygroundRequestTabs>
+    </div>)}
+  </div>
 }
 
-function LlmRequest({ tab }: { tab: PlaygroundRequestTab }) {
-  const { configured, busy, error, status, run, cancel } = useModelRequest(tab, isGemmaConfigured)
+function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: LlmModel; label: string }) {
+  const check = useCallback((signal: AbortSignal) => isLlmConfigured(model, signal), [model])
+  const { configured, busy, error, status, run, cancel } = useModelRequest(tab, check)
   const [prompt, setPrompt] = useState('')
   const [instructions, setInstructions] = useState('')
   const [temperature, setTemperature] = useState(0.7)
@@ -26,7 +51,7 @@ function LlmRequest({ tab }: { tab: PlaygroundRequestTab }) {
   function generate() {
     void run('Generating text…', async signal => {
       setAnswer('')
-      await generateText({ prompt, instructions, temperature, maxTokens }, signal, text => setAnswer(value => value + text))
+      await generateText(model, { prompt, instructions, temperature, maxTokens }, signal, text => setAnswer(value => value + text))
     })
   }
 
@@ -36,7 +61,7 @@ function LlmRequest({ tab }: { tab: PlaygroundRequestTab }) {
       {tab.headerActions}
     </div>
     <div className="card-body stack">
-      <p className="decision-description">Self-hosted Google Gemma · Text generation with streaming responses. Each request starts a new conversation.</p>
+      <p className="decision-description">Self-hosted {model === 'gemma' ? 'Google Gemma' : 'Alibaba Qwen4'} · Text generation with streaming responses. Each request starts a new conversation.</p>
       <div className="playground-request-boundary">
         {tab.tabBar}
         <div className="stack playground-request-content" role="tabpanel" id={tab.panelId} aria-labelledby={tab.tabId}>
@@ -60,7 +85,7 @@ function LlmRequest({ tab }: { tab: PlaygroundRequestTab }) {
                   maxLength={4000} value={instructions} onChange={e => setInstructions(e.target.value)} /></label>
                 <label>Message
                   <textarea rows={9} maxLength={16000} value={prompt}
-                    placeholder="Ask Gemma a question…"
+                    placeholder={model === 'gemma' ? 'Ask Gemma a question…' : 'Ask Qwen4 a question…'}
                     onChange={e => setPrompt(e.target.value)} />
                 </label>
               </fieldset>

@@ -1,5 +1,5 @@
-name: Deploy - Text to Video - MuseTalk Infrastructure
-run-name: Deploy - Text to Video - MuseTalk Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Video - MuseTalk
+run-name: Infra - Text to Video - MuseTalk (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

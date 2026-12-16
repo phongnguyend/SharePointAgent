@@ -1,5 +1,5 @@
-name: Deploy - LLM - Gemma Infrastructure
-run-name: Deploy - LLM - Gemma Infrastructure (${{ inputs.environment }})
+name: Infra - LLM - Gemma
+run-name: Infra - LLM - Gemma (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

@@ -77,7 +77,7 @@ For **Animated screens**, choose a narration voice and a **Presenter**. Specify 
 
 To change the presenter on an existing timeline, select a new option and render or resume output. This reuses the saved narration and unchanged clips. Pausing cancels an in-progress presenter request. Resume generates that clip again.
 
-Choose Azure OpenAI or [self-hosted Gemma](../LLM/README.md) as director for new storyboards.
+Choose Azure OpenAI or [self-hosted Gemma or Qwen4](../LLM/README.md) as director for new storyboards.
 
 For local narration, select a configured [Kokoro or KittenTTS voice](../TextToSpeech/README.md) instead of Auto.
 

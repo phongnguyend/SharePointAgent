@@ -1,5 +1,5 @@
-name: Deploy - Container Apps Infrastructure
-run-name: Deploy - Container Apps Infrastructure (${{ inputs.environment }})
+name: Infra - Container Apps
+run-name: Infra - Container Apps (${{ inputs.environment }})
 
 on:
   workflow_dispatch:

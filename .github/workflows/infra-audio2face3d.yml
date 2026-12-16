@@ -1,5 +1,5 @@
-name: Deploy - AI Avatar - Audio2Face-3D Infrastructure
-run-name: Deploy - AI Avatar - Audio2Face-3D Infrastructure (${{ inputs.environment }})
+name: Infra - AI Avatar - Audio2Face-3D
+run-name: Infra - AI Avatar - Audio2Face-3D (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

@@ -1,5 +1,5 @@
-name: Deploy - Text to Video - LongCat Infrastructure
-run-name: Deploy - Text to Video - LongCat Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Video - LongCat
+run-name: Infra - Text to Video - LongCat (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

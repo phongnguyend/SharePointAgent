@@ -1,5 +1,5 @@
-name: Deploy - System One - Ollaya Infrastructure
-run-name: Deploy - System One - Ollaya Infrastructure (${{ inputs.environment }})
+name: Infra - System One - Ollaya
+run-name: Infra - System One - Ollaya (${{ inputs.environment }})
 
 on:
   workflow_dispatch:

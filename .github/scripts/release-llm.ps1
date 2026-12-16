@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidateSet('dev', 'test')][string] $EnvironmentName,
-    [Parameter(Mandatory)][ValidateSet('Gemma')][string] $Model,
+    [Parameter(Mandatory)][ValidateSet('Gemma', 'Qwen4')][string] $Model,
     [Parameter(Mandatory, ParameterSetName='Infrastructure')][switch] $InfrastructureOnly,
     [Parameter(Mandatory, ParameterSetName='Sync')][switch] $SyncOnly,
     [Parameter(Mandatory, ParameterSetName='Build')][switch] $BuildOnly,
@@ -11,7 +11,11 @@ $PSNativeCommandUseErrorActionPreference = $true
 $id = $Model.ToLowerInvariant()
 . "$PSScriptRoot/inference-build.ps1"
 $family = 'LLM'
-$key = $env:LLM_GEMMA_API_KEY
+$key = if ($id -eq 'qwen4') {
+    $env:LLM_QWEN4_API_KEY
+} else {
+    $env:LLM_GEMMA_API_KEY
+}
 if (!$SyncOnly -and ($key -cnotmatch '^[!-~]{32,}$')) {
     throw 'Set the model API key secret to at least 32 printable ASCII characters with no whitespace.'
 }
@@ -102,6 +106,12 @@ try {
     $deploymentParameters.weightsVersion = @{ value = $version }
     $deploymentParameters.weightsAccount = @{ value = $weightsAccount }
     @{ parameters = $deploymentParameters } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $parameterPath
+    if ($InfrastructureOnly -and $plan.RetryBootstrap) {
+        # Azure rejects app preflight while its environment is in Failed state.
+        Write-Host "Reprovisioning the $Model environment before validating the app."
+        az deployment group create -g $group -n "$deployment-recovery" --mode Incremental `
+            --template-file infra/Models/model.bicep --parameters $parameters $parameterPath "modelName=$id" environmentOnly=true --output none
+    }
     az deployment group validate -g $group --template-file "infra/$family/$Model/main.bicep" --parameters $parameters $parameterPath --output none
     $outputs = az deployment group create -g $group -n $deployment --mode Incremental `
         --template-file "infra/$family/$Model/main.bicep" --parameters $parameters $parameterPath --query properties.outputs -o json | ConvertFrom-Json

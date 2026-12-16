@@ -91,6 +91,7 @@ try {
         @{ script = 'text-to-video'; model = 'LongCat'; id = 'longcat'; prefix = 'video-longcat'; container = 'video' }
         @{ script = 'text-to-video'; model = 'MuseTalk'; id = 'musetalk'; prefix = 'video-musetalk'; container = 'video' }
         @{ script = 'llm'; model = 'Gemma'; id = 'gemma'; prefix = 'llm-gemma'; container = 'inference' }
+        @{ script = 'llm'; model = 'Qwen4'; id = 'qwen4'; prefix = 'llm-qwen4'; container = 'inference' }
         @{ script = 'ai-avatar'; model = 'Audio2Face3D'; id = 'audio2face3d'; prefix = 'ai-avatar-audio2face3d'; container = 'inference' }
         @{ script = 'text-to-speech'; model = 'Kokoro'; container = 'speech' }
         @{ script = 'text-to-speech'; model = 'KittenTTS'; container = 'speech' }

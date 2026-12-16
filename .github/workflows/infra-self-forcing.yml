@@ -1,5 +1,5 @@
-name: Deploy - Text to Video - SelfForcing Infrastructure
-run-name: Deploy - Text to Video - SelfForcing Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Video - SelfForcing
+run-name: Infra - Text to Video - SelfForcing (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

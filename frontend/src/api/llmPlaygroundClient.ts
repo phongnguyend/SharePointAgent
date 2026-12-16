@@ -3,14 +3,16 @@ import { request, toError } from './http'
 
 const base = '/api/admin/llm-playground'
 
-export async function isGemmaConfigured(signal: AbortSignal) {
-  const options = await request<{ gemma: boolean }>(base + '/options', { signal })
-  return options.gemma
+export type LlmModel = 'gemma' | 'qwen4'
+
+export async function isLlmConfigured(model: LlmModel, signal: AbortSignal) {
+  const options = await request<Record<LlmModel, boolean>>(base + '/options', { signal })
+  return options[model]
 }
 
-export async function generateText(input: { prompt: string; instructions: string; maxTokens: number; temperature: number },
+export async function generateText(model: LlmModel, input: { prompt: string; instructions: string; maxTokens: number; temperature: number },
   signal: AbortSignal, append: (text: string) => void) {
-  const response = await authorizedFetch(API_BASE + base + '/gemma', {
+  const response = await authorizedFetch(API_BASE + base + '/' + model, {
     method: 'POST', body: JSON.stringify(input), signal, headers: { 'Content-Type': 'application/json' },
   })
   if (!response.ok) {
@@ -35,7 +37,7 @@ export async function generateText(input: { prompt: string; instructions: string
         const data = line.slice(5).trim()
         if (data === '[DONE]') {
           if (!received) {
-            throw new Error('Gemma returned no text. Try increasing the token limit.')
+            throw new Error('The model returned no text. Try increasing the token limit.')
           }
           return
         }

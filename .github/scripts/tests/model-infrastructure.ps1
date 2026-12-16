@@ -1,5 +1,6 @@
 # Offline tests for the regional bootstrap used by model infrastructure workflows.
 $ErrorActionPreference = 'Stop'
+$LASTEXITCODE = 0
 . "$PSScriptRoot/../model-infrastructure.ps1"
 
 $deployed = $false
@@ -9,14 +10,14 @@ function az {
     $call = $args -join ' '
     if ($call -like 'deployment group list *') {
         if ($deployed) {
-            return @('llm-gemma-dev', 'video-musetalk-dev')
+            return @('llm-gemma-dev', 'video-musetalk-dev', 'llm-qwen4-dev')
         }
         return
     }
-    if ($call -like 'deployment group show *-n video-musetalk-weights-dev *') {
+    if ($call -like 'deployment group show *-n video-musetalk-weights-dev *' -or $call -like 'deployment group show *-n llm-qwen4-weights-dev *') {
         return '{"storageAccountName":{"value":"uk"},"storageLocation":{"value":"uksouth"}}'
     }
-    if ($call -like 'deployment group show *-n video-musetalk-dev *') {
+    if ($call -like 'deployment group show *-n video-musetalk-dev *' -or $call -like 'deployment group show *-n llm-qwen4-dev *') {
         return ($failed | ConvertTo-Json)
     }
     if ($call -like 'storage directory exists --account-name uk --share-name weights --name v1/_ready *') {
@@ -113,4 +114,55 @@ Assert-RecoveryBlocked 'Cannot verify the failed*'
 $failed.version = 'v1'
 $failed.image = $bootstrap
 Assert-RecoveryBlocked 'Missing region or image*'
+
+$failed.version = ''
+$target = '[]'
+$retry = Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+if (!$retry.RetryBootstrap -or $retry.Skip -or $retry.Image -ne $bootstrap -or $retry.Account -ne 'uk' -or $retry.Deployment -ne 'llm-qwen4-dev') {
+    throw 'An environment failure before app creation must allow the original bootstrap to retry.'
+}
+$target = @(
+    @{ name = 'project-dev-qwe-abc123'; region = 'UK South'; images = @($bootstrap) }
+    @{ name = 'project-dev-gem-abc123'; region = 'UK South'; images = @('registry/gemma') }
+    @{ name = 'project-dev-qwe-xyz789'; region = 'Sweden Central'; images = @('registry/qwen4') }
+) | ConvertTo-Json
+$partial = Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+if ($partial.Skip -or $partial.Image -ne $bootstrap) {
+    throw 'An existing bootstrap in the target region should be retryable.'
+}
+foreach ($inventory in @($target.Replace($bootstrap, 'registry/qwen4'), '')) {
+    $target = $inventory
+    try {
+        Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+        throw 'Unsafe Qwen4 bootstrap accepted.'
+    } catch {
+        if ($_.Exception.Message -notlike 'Refusing to replace*' -and $_.Exception.Message -notlike 'Cannot verify the app inventory*') {
+            throw
+        }
+    }
+}
+$failed.image = 'registry/llm/qwen4@sha256:' + ('b' * 64)
+$failed.version = 'v1'
+$target = '[{"name":"project-dev-gem-abc123","region":"UK South"},{"name":"project-dev-qwe-xyz789","region":"Sweden Central"}]'
+$recreated = Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+if (!$recreated.RetryBootstrap -or $recreated.Image -ne $bootstrap -or $recreated.Version -or $recreated.Account -ne 'uk') {
+    throw 'A deleted regional app must allow a fresh bootstrap after a failed release.'
+}
+$live = @{ name = 'project-dev-qwe-abc123'; region = 'UK South'; images = @($failed.image); image = $failed.image; version = 'v1' }
+$target = ConvertTo-Json -InputObject @($live)
+$retry = Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+if ($retry.RetryBootstrap -or $retry.Image -ne $failed.image -or $retry.Version -ne 'v1') {
+    throw 'An existing Qwen4 release must keep its image and weights.'
+}
+foreach ($inventory in @($target.Replace('v1', 'v2'), $target.Replace('registry/', 'another/'), 'null', '')) {
+    $target = $inventory
+    try {
+        Get-ModelInfrastructurePlan group llm-qwen4-dev uksouth uk
+        throw 'Unsafe failed release recovery accepted.'
+    } catch {
+        if ($_.Exception.Message -notlike 'Cannot verify*') {
+            throw
+        }
+    }
+}
 Write-Host 'Model infrastructure checks passed.'

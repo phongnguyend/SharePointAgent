@@ -14,6 +14,7 @@ function Get-ModelInfrastructurePlan {
         Account = $WeightsAccount
         Version = ''
         Skip = $false
+        RetryBootstrap = $false
     }
     $deployments = @(az deployment group list -g $Group --query '[].name' -o tsv)
     if ($Deployment -notin $deployments) {
@@ -22,14 +23,50 @@ function Get-ModelInfrastructurePlan {
     $previous = az deployment group show -g $Group -n $Deployment `
         --query 'properties.{region:parameters.location.value,outputs:outputs,state:provisioningState,image:parameters.image.value,account:parameters.weightsAccount.value,version:parameters.weightsVersion.value,workload:parameters.workloadName.value,environment:parameters.environmentName.value}' -o json | ConvertFrom-Json
     $outputs = $previous.outputs
+    # ARM retains failed releases after the app and environment have been deleted.
+    $failedBootstrap = $previous.image -ceq $plan.Image -and !$previous.version
+    $failedRelease = $previous.image -match '@sha256:[a-f0-9]{64}$' -and $previous.account -and $previous.version
+    $llmInventoryChecked = $false
+    if (!$outputs -and $previous.state -eq 'Failed' -and $previous.region -eq $Location -and
+        $Deployment -match '^llm-(gemma|qwen4)-(dev|test)$' -and
+        ($failedBootstrap -or $failedRelease) -and $WeightsAccount -and $previous.account -eq $WeightsAccount -and
+        $previous.workload -and $previous.environment -in 'dev','test' -and $Deployment.EndsWith("-$($previous.environment)")) {
+        $shortName = if ($Deployment.StartsWith('llm-qwen4-')) {
+            'qwe'
+        } else {
+            'gem'
+        }
+        $prefix = "$($previous.workload)-$($previous.environment)-$shortName-"
+        $inventory = az containerapp list -g $Group `
+            --query '[].{name:name,region:location,images:properties.template.containers[].image,image:properties.template.containers[0].image,version:properties.template.containers[0].volumeMounts[0].subPath}' -o json
+        if ($LASTEXITCODE -ne 0 -or ($inventory -join '') -notmatch '^\s*\[') {
+            throw "Cannot verify the app inventory for $Deployment."
+        }
+        $apps = $inventory | ConvertFrom-Json
+        $targets = @($apps | Where-Object {
+            $_.name.StartsWith($prefix) -and $_.region.Replace(' ', '') -eq $Location
+        })
+        if ($targets.Count -eq 0 -or ($failedBootstrap -and $targets.Count -eq 1 -and
+            $targets[0].images.Count -eq 1 -and $targets[0].images[0] -ceq $plan.Image)) {
+            Write-Host "Recreating bootstrap for $Deployment in $Location."
+            $plan.RetryBootstrap = $true
+            return $plan
+        }
+        if ($failedBootstrap -or $targets.Count -ne 1 -or $targets[0].images.Count -ne 1) {
+            throw "Refusing to replace an existing app in $Location with a placeholder. Verify $Deployment and run Release."
+        }
+        $llmInventoryChecked = $true
+    }
     # Failed ARM deployments lose their outputs. Only retry a mounted model when
     # its image and version are already live and the regional copy is complete.
     if (!$outputs -and $previous.state -eq 'Failed' -and $previous.region -eq $Location -and
-        $previous.image -match '@sha256:[a-f0-9]{64}$' -and $previous.account -and $previous.version -and
+        $failedRelease -and
         $previous.workload -and $previous.environment -in 'dev','test' -and $Deployment.EndsWith("-$($previous.environment)")) {
-        $prefix = "$($previous.workload)-$($previous.environment)-"
-        $apps = az containerapp list -g $Group `
-            --query '[].{name:name,region:location,image:properties.template.containers[0].image,version:properties.template.containers[0].volumeMounts[0].subPath}' -o json | ConvertFrom-Json
+        if (!$llmInventoryChecked) {
+            $prefix = "$($previous.workload)-$($previous.environment)-"
+            $apps = az containerapp list -g $Group `
+                --query '[].{name:name,region:location,image:properties.template.containers[0].image,version:properties.template.containers[0].volumeMounts[0].subPath}' -o json | ConvertFrom-Json
+        }
         $matching = @($apps | Where-Object {
             $_.name.StartsWith($prefix) -and $_.region.Replace(' ', '') -eq $Location -and
             $_.image -ceq $previous.image -and $_.version -ceq $previous.version

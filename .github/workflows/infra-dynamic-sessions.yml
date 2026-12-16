@@ -1,5 +1,5 @@
-name: Deploy - Dynamic Sessions Infrastructure
-run-name: Deploy - Dynamic Sessions Infrastructure (${{ inputs.environment }})
+name: Infra - Dynamic Sessions
+run-name: Infra - Dynamic Sessions (${{ inputs.environment }})
 
 on:
   workflow_dispatch:

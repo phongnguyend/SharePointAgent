@@ -4,7 +4,7 @@ param workloadName string
 @allowed(['dev', 'test'])
 param environmentName string
 param location string
-@allowed(['gemma', 'audio2face3d'])
+@allowed(['gemma', 'qwen4', 'audio2face3d'])
 param modelName string
 
 // Separate accounts isolate SMB credentials and allow concurrent model syncs.
@@ -33,7 +33,7 @@ resource share 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01
   properties: {
     enabledProtocols: 'SMB'
     // Allow a new checkpoint to be staged while the old version is still serving.
-    shareQuota: modelName == 'gemma' ? 64 : 5
+    shareQuota: modelName == 'qwen4' ? 128 : (modelName == 'gemma' ? 64 : 5)
   }
 }
 

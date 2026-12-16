@@ -77,6 +77,7 @@ $optionalApps = [ordered]@{
     MuseTalk = Get-OptionalDeploymentOutput 'video-musetalk' 'containerAppName' $ResourceGroup $EnvironmentName
     LTX2 = Get-OptionalDeploymentOutput 'video-ltx2' 'containerAppName' $ResourceGroup $EnvironmentName
     Gemma = Get-OptionalDeploymentOutput 'llm-gemma' 'containerAppName' $ResourceGroup $EnvironmentName
+    Qwen4 = Get-OptionalDeploymentOutput 'llm-qwen4' 'containerAppName' $ResourceGroup $EnvironmentName
     'Audio2Face-3D' = Get-OptionalDeploymentOutput 'ai-avatar-audio2face3d' 'containerAppName' $ResourceGroup $EnvironmentName
     Kokoro = Get-OptionalDeploymentOutput 'tts-kokoro' 'containerAppName' $ResourceGroup $EnvironmentName
     KittenTTS = Get-OptionalDeploymentOutput 'tts-kittentts' 'containerAppName' $ResourceGroup $EnvironmentName
@@ -173,7 +174,7 @@ $lines.Add('## Standard Azure Files for LLM and avatar weights')
 $lines.Add('')
 $lines.Add('| Model | Storage account | Region | Share quota GiB |')
 $lines.Add('| --- | --- | --- | --- |')
-$inferenceStores = [ordered]@{ Gemma = 'llm-gemma'; 'Audio2Face-3D' = 'ai-avatar-audio2face3d' }
+$inferenceStores = [ordered]@{ Gemma = 'llm-gemma'; Qwen4 = 'llm-qwen4'; 'Audio2Face-3D' = 'ai-avatar-audio2face3d' }
 foreach ($model in $inferenceStores.Keys) {
     $storage = Get-OptionalDeploymentOutputs "$($inferenceStores[$model])-weights" $ResourceGroup $EnvironmentName
     $lines.Add((Get-WeightsCapacityRow $model $storage))

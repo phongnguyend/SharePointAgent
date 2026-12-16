@@ -1,5 +1,5 @@
-name: Deploy - Text to Video - Wan21 Infrastructure
-run-name: Deploy - Text to Video - Wan21 Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Video - Wan21
+run-name: Infra - Text to Video - Wan21 (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

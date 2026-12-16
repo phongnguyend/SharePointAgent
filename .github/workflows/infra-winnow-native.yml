@@ -1,5 +1,5 @@
-name: Deploy - System One - Winnow Native Infrastructure
-run-name: Deploy - System One - Winnow Native Infrastructure (${{ inputs.environment }})
+name: Infra - System One - Winnow Native
+run-name: Infra - System One - Winnow Native (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

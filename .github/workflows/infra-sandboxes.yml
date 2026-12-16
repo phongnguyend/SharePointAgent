@@ -1,5 +1,5 @@
-name: Deploy - Sandboxes Infrastructure
-run-name: Deploy - Sandboxes Infrastructure (${{ inputs.environment }})
+name: Infra - Sandboxes
+run-name: Infra - Sandboxes (${{ inputs.environment }})
 
 on:
   workflow_dispatch:

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidateSet('dev', 'test')][string] $EnvironmentName,
-    [Parameter(Mandatory)][ValidateSet('Gemma')][string] $Model,
+    [Parameter(Mandatory)][ValidateSet('Gemma', 'Qwen4')][string] $Model,
     [Parameter(Mandatory)][ValidateSet('start', 'stop', 'deactivate', 'restart', 'status')][string] $Action,
     [string] $ResourceGroup
 )

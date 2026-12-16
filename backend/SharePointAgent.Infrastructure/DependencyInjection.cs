@@ -416,7 +416,9 @@ public static class DependencyInjection
         services.TryAddSingleton<GraphChatUsageRecorder>();
         services.AddTransient<IVideoDirector, VideoDirector>();
         services.AddKeyedSingleton<IVideoDirector>("gemma", (sp, _) =>
-            LlmEndpoint.CreateGemmaDirector(sp.GetRequiredService<IConfiguration>()));
+            LlmEndpoint.CreateDirector(sp.GetRequiredService<IConfiguration>(), "gemma"));
+        services.AddKeyedSingleton<IVideoDirector>("qwen4", (sp, _) =>
+            LlmEndpoint.CreateDirector(sp.GetRequiredService<IConfiguration>(), "qwen4"));
         services.AddHttpClient("LlmPlayground", client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient("AiAvatarPlayground", client =>

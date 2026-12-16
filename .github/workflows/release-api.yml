@@ -135,6 +135,7 @@ jobs:
           VIDEO_MUSETALK_API_KEY: ${{ secrets.VIDEO_MUSETALK_API_KEY }}
           VIDEO_LTX2_API_KEY: ${{ secrets.VIDEO_LTX2_API_KEY }}
           LLM_GEMMA_API_KEY: ${{ secrets.LLM_GEMMA_API_KEY }}
+          LLM_QWEN4_API_KEY: ${{ secrets.LLM_QWEN4_API_KEY }}
           AIAVATAR_AUDIO2FACE3D_API_KEY: ${{ secrets.AIAVATAR_AUDIO2FACE3D_API_KEY }}
           TTS_KOKORO_API_KEY: ${{ secrets.TTS_KOKORO_API_KEY }}
           TTS_KITTENTTS_API_KEY: ${{ secrets.TTS_KITTENTTS_API_KEY }}

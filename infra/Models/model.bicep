@@ -5,7 +5,7 @@ targetScope = 'resourceGroup'
 param workloadName string
 @allowed(['dev', 'test'])
 param environmentName string
-@allowed(['gemma', 'audio2face3d'])
+@allowed(['gemma', 'qwen4', 'audio2face3d'])
 param modelName string
 param location string
 param containerRegistryName string
@@ -14,18 +14,20 @@ param logAnalyticsWorkspaceName string
 param image string
 param weightsAccount string = ''
 param weightsVersion string = ''
+@description('Recover a failed environment before Azure validates the Container App.')
+param environmentOnly bool = false
 @secure()
 @minLength(32)
 param apiKey string
 
 var prefix = '${workloadName}-${environmentName}'
 var suffix = take(uniqueString(resourceGroup().id, modelName, location), 6)
-var gemma = modelName == 'gemma'
-var shortModel = gemma ? 'gem' : 'a2f'
+var llm = modelName == 'gemma' || modelName == 'qwen4'
+var shortModel = modelName == 'qwen4' ? 'qwe' : (llm ? 'gem' : 'a2f')
 var name = '${prefix}-${shortModel}-${suffix}'
 var acrPullRole = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var inference = image != 'mcr.microsoft.com/k8se/quickstart:latest'
-var mounted = inference && !empty(weightsAccount) && !empty(weightsVersion)
+var mounted = !environmentOnly && inference && !empty(weightsAccount) && !empty(weightsVersion)
 var port = inference ? 8000 : 80
 var healthPath = inference ? '/health' : '/'
 
@@ -61,7 +63,7 @@ resource environment 'Microsoft.App/managedEnvironments@2025-01-01' = {
     }
     workloadProfiles: concat([
       { name: 'Consumption', workloadProfileType: 'Consumption' }
-    ], gemma ? [
+    ], llm ? [
       { name: 'model-gpu', workloadProfileType: 'Consumption-GPU-NC24-A100' }
     ] : [])
   }
@@ -82,13 +84,13 @@ resource weights 'Microsoft.App/managedEnvironments/storages@2025-01-01' = if (m
     }
   }
 }
-resource app 'Microsoft.App/containerApps@2025-01-01' = {
+resource app 'Microsoft.App/containerApps@2025-01-01' = if (!environmentOnly) {
   name: name
   location: location
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${identity.id}': {} } }
   properties: {
     environmentId: environment.id
-    workloadProfileName: inference && gemma ? 'model-gpu' : 'Consumption'
+    workloadProfileName: inference && llm ? 'model-gpu' : 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: { external: true, allowInsecure: false, targetPort: port, transport: 'http' }
@@ -109,10 +111,10 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
           mountPath: '/models'
           subPath: weightsVersion
         }] : []
-        env: inference ? [{ name: gemma ? 'LLAMA_API_KEY' : 'MODEL_API_KEY', secretRef: 'model-api-key' }] : []
+        env: inference ? [{ name: llm ? 'LLAMA_API_KEY' : 'MODEL_API_KEY', secretRef: 'model-api-key' }] : []
         resources: {
-          cpu: inference && gemma ? json('8.0') : json('2.0')
-          memory: inference && gemma ? '64Gi' : '4Gi'
+          cpu: inference && llm ? json('8.0') : json('2.0')
+          memory: inference && llm ? '64Gi' : '4Gi'
         }
         probes: [
           { type: 'Startup', httpGet: { path: healthPath, port: port }, periodSeconds: 30, failureThreshold: 60, timeoutSeconds: 5 }
@@ -126,5 +128,5 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
   dependsOn: [pull]
 }
 output containerAppName string = app.name
-output endpoint string = 'https://${app.properties.configuration.ingress.fqdn}'
+output endpoint string = environmentOnly ? '' : 'https://${app!.properties.configuration.ingress.fqdn}'
 output deployedImage string = image

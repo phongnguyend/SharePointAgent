@@ -1,5 +1,5 @@
-name: Deploy - Text to Speech - Kokoro Infrastructure
-run-name: Deploy - Text to Speech - Kokoro Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Speech - Kokoro
+run-name: Infra - Text to Speech - Kokoro (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

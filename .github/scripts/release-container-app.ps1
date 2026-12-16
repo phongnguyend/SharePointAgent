@@ -85,6 +85,7 @@ if ($Component -eq 'Api') {
   }
   foreach ($inferenceModel in @(
     @{ Id = 'llm-gemma'; Prefix = 'LLM__Gemma'; Key = $env:LLM_GEMMA_API_KEY },
+    @{ Id = 'llm-qwen4'; Prefix = 'LLM__Qwen4'; Key = $env:LLM_QWEN4_API_KEY },
     @{ Id = 'ai-avatar-audio2face3d'; Prefix = 'AIAvatar__Audio2Face3D'; Key = $env:AIAVATAR_AUDIO2FACE3D_API_KEY }
   )) {
     $secret = "model-$($inferenceModel.Id)-key"

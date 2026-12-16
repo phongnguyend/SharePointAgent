@@ -98,6 +98,7 @@ export default function VideoStudioPage({ active }: { active: boolean }) {
                   <label>Director<select value={director} onChange={e => setDirector(e.target.value)}>
                     <option value="azure">Azure OpenAI</option>
                     <option value="gemma">Gemma 4 · Self-hosted</option>
+                    <option value="qwen4">Qwen4 35B · Self-hosted</option>
                   </select></label>
                   <label>Output
                     <select disabled={!loaded} value={model} onChange={event => {

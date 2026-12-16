@@ -139,6 +139,8 @@ public sealed class VideoPlaygroundTests
         response.EnsureSuccessStatusCode();
         using var local = await client.PostAsJsonAsync(path, new VideoBrief("boat", "screens", "gemma"));
         local.EnsureSuccessStatusCode();
+        using var qwen = await client.PostAsJsonAsync(path, new VideoBrief("boat", "screens", "qwen4"));
+        qwen.EnsureSuccessStatusCode();
         var plan = await response.Content.ReadFromJsonAsync<StudioPlan>();
         Assert.True(VideoDirector.Valid(plan));
         Assert.Equal("Harbour", plan!.Scenes[0].Title);
@@ -500,6 +502,7 @@ public sealed class VideoPlaygroundTests
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IVideoDirector>(director ?? new Director());
         builder.Services.AddKeyedSingleton<IVideoDirector>("gemma", new Director());
+        builder.Services.AddKeyedSingleton<IVideoDirector>("qwen4", new Director());
         if (handler is not null)
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>

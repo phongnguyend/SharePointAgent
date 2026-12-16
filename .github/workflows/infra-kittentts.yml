@@ -1,5 +1,5 @@
-name: Deploy - Text to Speech - KittenTTS Infrastructure
-run-name: Deploy - Text to Speech - KittenTTS Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Speech - KittenTTS
+run-name: Infra - Text to Speech - KittenTTS (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

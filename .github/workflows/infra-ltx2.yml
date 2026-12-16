@@ -1,5 +1,5 @@
-name: Deploy - Text to Video - LTX2 Infrastructure
-run-name: Deploy - Text to Video - LTX2 Infrastructure (${{ inputs.environment }})
+name: Infra - Text to Video - LTX2
+run-name: Infra - Text to Video - LTX2 (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

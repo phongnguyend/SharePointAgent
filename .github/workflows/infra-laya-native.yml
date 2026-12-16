@@ -1,5 +1,5 @@
-name: Deploy - System One - Laya Native Infrastructure
-run-name: Deploy - System One - Laya Native Infrastructure (${{ inputs.environment }})
+name: Infra - System One - Laya Native
+run-name: Infra - System One - Laya Native (${{ inputs.environment }})
 on:
   workflow_dispatch:
     inputs:

@@ -1,0 +1,6 @@
+__pycache__
+*.gguf
+*.onnx
+*.npz
+*.md
+.venv
