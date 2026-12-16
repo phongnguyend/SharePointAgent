@@ -71,7 +71,8 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = if (m
 }
 resource weights 'Microsoft.App/managedEnvironments/storages@2025-01-01' = if (mounted) {
   parent: environment
-  name: 'modelweights'
+  // Azure Files bindings cannot change accounts in place. Existing revisions keep their old binding.
+  name: 'weights-${uniqueString(weightsAccount)}'
   properties: {
     azureFile: {
       accountName: weightsAccount

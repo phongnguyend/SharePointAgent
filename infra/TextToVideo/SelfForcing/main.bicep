@@ -1,7 +1,7 @@
 targetScope = 'resourceGroup'
 param workloadName string = 'sharepointagent'
 param environmentName string
-param location string = 'swedencentral'
+param location string = 'uksouth'
 param containerRegistryName string
 param logAnalyticsWorkspaceName string
 param image string

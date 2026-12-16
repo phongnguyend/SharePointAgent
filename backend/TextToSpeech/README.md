@@ -17,6 +17,8 @@ Both engines use CPU ONNX inference for English text. The KittenTTS adapter impl
 4. Run **Release - Text to Speech - <model>**. It reuses content-tagged images, uses nativebuild when available, signs in again before resolving the image digest, and verifies the new revision with real speech. ACR scaling remains manual.
 5. Run **Release - API** and publish the frontend. The API release reads the model deployment outputs and uses Container App secret references. Never put keys in browser configuration.
 
+For a region change, Infrastructure stages a bootstrap in the new region and leaves an existing target app intact. The API and Manage workflows continue to read the previous app deployment until the model release updates it. Run **Sync**, then **Release** for the model in the selected environment. After the speech or inference check passes, run **Release - API**. The old app and storage remain in Azure.
+
 | GitHub secret | API endpoint setting | API key setting |
 | --- | --- | --- |
 | TTS_KOKORO_API_KEY | TextToSpeech__Kokoro__Endpoint | TextToSpeech__Kokoro__ApiKey |

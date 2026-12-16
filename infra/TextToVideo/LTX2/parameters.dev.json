@@ -4,6 +4,6 @@
   "parameters": {
     "workloadName": { "value": "sharepointagent" },
     "environmentName": { "value": "dev" },
-    "location": { "value": "swedencentral" }
+    "location": { "value": "uksouth" }
   }
 }

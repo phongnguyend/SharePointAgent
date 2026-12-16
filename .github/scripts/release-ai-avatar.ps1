@@ -38,7 +38,12 @@ if ($SyncOnly -or $InfrastructureOnly) {
         --template-file infra/Models/weights.bicep --parameters $parameters "modelName=$id" `
         --query properties.outputs -o json | ConvertFrom-Json
 } else {
-    $storage = az deployment group show -g $group -n $storageDeployment --query properties.outputs -o json | ConvertFrom-Json
+    $stored = az deployment group show -g $group -n $storageDeployment `
+        --query 'properties.{region:parameters.location.value,outputs:outputs}' -o json | ConvertFrom-Json
+    if ($stored.region -ne $settings.location.value) {
+        throw "Run Sync for $Model in $($settings.location.value) before releasing."
+    }
+    $storage = $stored.outputs
 }
 $weightsAccount = $storage.storageAccountName.value
 if (!$weightsAccount) {
@@ -58,20 +63,16 @@ if (!$InfrastructureOnly) {
     }
 }
 if ($InfrastructureOnly) {
-    $version = ''
-    $deployments = @(az deployment group list -g $group --query '[].name' -o tsv)
-    $image = 'mcr.microsoft.com/k8se/quickstart:latest'
-    if ($deployment -in $deployments) {
-        $previous = az deployment group show -g $group -n $deployment --query properties.outputs -o json | ConvertFrom-Json
-        $image = $previous.deployedImage.value
-        $version = [string]$previous.deployedWeightsVersion.value
-        if ($previous.deployedWeightsAccount.value -ne $weightsAccount) {
-            throw 'Storage account changed. Sync weights and run Release first.'
-        }
-        if ([string]::IsNullOrWhiteSpace($image)) {
-            throw 'Existing deployment has no image output. Refusing to replace it with a placeholder.'
-        }
+    . "$PSScriptRoot/model-infrastructure.ps1"
+    $plan = Get-ModelInfrastructurePlan -Group $group -Deployment $deployment -Location $settings.location.value -WeightsAccount $weightsAccount
+    if ($plan.Skip) {
+        "An app already exists in $($settings.location.value). Left it unchanged. Run Sync, then Release for $Model." >> $env:GITHUB_STEP_SUMMARY
+        return
     }
+    $deployment = $plan.Deployment
+    $image = $plan.Image
+    $weightsAccount = $plan.Account
+    $version = $plan.Version
 } elseif ($BuildOnly) {
     $context = (Resolve-Path -LiteralPath "backend/$family/$Model").Path
     Build-InferenceImage -context $context -registry $registry -repository $repository
@@ -113,13 +114,15 @@ try {
         $env:MODEL_API_KEY = $key
         python .github/scripts/smoke-model.py
     } else {
-        'Bootstrap image only. Run this model release workflow to install inference.' >> $env:GITHUB_STEP_SUMMARY
+        "Bootstrap only in $($settings.location.value). Run Sync, then Release for $Model before releasing the API." >> $env:GITHUB_STEP_SUMMARY
     }
     "## $Model deployed" >> $env:GITHUB_STEP_SUMMARY
     "- Endpoint: $($outputs.endpoint.value)" >> $env:GITHUB_STEP_SUMMARY
     "- Image: $image" >> $env:GITHUB_STEP_SUMMARY
     "- Weights: $weightsAccount/weights" >> $env:GITHUB_STEP_SUMMARY
-    '- Run Release - API to connect this model to the playground.' >> $env:GITHUB_STEP_SUMMARY
+    if ($image -ne 'mcr.microsoft.com/k8se/quickstart:latest') {
+        '- Run Release - API to connect this model to the playground.' >> $env:GITHUB_STEP_SUMMARY
+    }
 } finally {
     if (Test-Path -LiteralPath $parameterPath) {
         Remove-Item -LiteralPath $parameterPath -Force

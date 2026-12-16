@@ -104,17 +104,16 @@ if (!$InfrastructureOnly) {
     }
 }
 if ($InfrastructureOnly) {
-    $deployments = @(az deployment group list -g $group --query '[].name' -o tsv)
-    $image = 'mcr.microsoft.com/k8se/quickstart:latest'
-    if ($deployment -in $deployments) {
-        $previous = az deployment group show -g $group -n $deployment --query properties.outputs -o json | ConvertFrom-Json
-        $image = $previous.deployedImage.value
-        $weightsAccount = [string]$previous.deployedWeightsAccount.value
-        $weightsVersion = [string]$previous.deployedWeightsVersion.value
-        if ([string]::IsNullOrWhiteSpace($image)) {
-            throw 'Existing deployment has no image output. Refusing to replace it with a placeholder.'
-        }
+    . "$PSScriptRoot/model-infrastructure.ps1"
+    $plan = Get-ModelInfrastructurePlan -Group $group -Deployment $deployment -Location $settings.location.value -WeightsAccount $weightsAccount
+    if ($plan.Skip) {
+        "An app already exists in $($settings.location.value). Left it unchanged. Run Sync, then Release for $Model." >> $env:GITHUB_STEP_SUMMARY
+        return
     }
+    $deployment = $plan.Deployment
+    $image = $plan.Image
+    $weightsAccount = $plan.Account
+    $weightsVersion = $plan.Version
 } elseif ($BuildOnly) {
     $context = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../backend/TextToVideo')).Path
     $inputs = @((Join-Path $context $Model), (Join-Path $context 'shared'))
@@ -250,7 +249,7 @@ try {
         }
         python .github/scripts/smoke-text-to-video.py
     } else {
-        'Bootstrap image only. Run this model release workflow to install inference.' >> $env:GITHUB_STEP_SUMMARY
+        "Bootstrap only in $($settings.location.value). Run Sync, then Release for $Model before releasing the API." >> $env:GITHUB_STEP_SUMMARY
     }
     "## $Model deployed" >> $env:GITHUB_STEP_SUMMARY
     "- Endpoint: $($outputs.endpoint.value)" >> $env:GITHUB_STEP_SUMMARY
@@ -258,7 +257,9 @@ try {
     if ($weightsVersion) {
         "- Weights: $weightsAccount/weights/$weightsVersion" >> $env:GITHUB_STEP_SUMMARY
     }
-    '- Run Release - API to connect this model to the playground.' >> $env:GITHUB_STEP_SUMMARY
+    if ($image -ne 'mcr.microsoft.com/k8se/quickstart:latest') {
+        '- Run Release - API to connect this model to the playground.' >> $env:GITHUB_STEP_SUMMARY
+    }
 } finally {
     if (Test-Path -LiteralPath $parameterPath) {
         Remove-Item -LiteralPath $parameterPath -Force
