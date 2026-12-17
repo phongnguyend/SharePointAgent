@@ -21,7 +21,7 @@ after(() => server.close())
 const { responses } = await server.ssrLoadModule('/src/auth.ts')
 const { generateText } = await server.ssrLoadModule('/src/api/llmPlaygroundClient.ts')
 
-for (const model of ['gemma', 'qwen4']) {
+for (const model of ['azure', 'gemma', 'qwen4']) {
   test(`${model} reads usage after the last choice and resets on the next request`, async () => {
     const signal = new AbortController().signal
     const finish = model === 'gemma' ? 'stop' : 'length'

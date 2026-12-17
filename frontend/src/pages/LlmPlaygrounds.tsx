@@ -6,13 +6,17 @@ import { ErrorBanner } from '../components/ui'
 import { useModelRequest } from './useModelRequest'
 import './LlmPlaygrounds.css'
 
+const maxInstructions = 32_000
+const maxMessage = 96_000
+
 const tabs = [
+  { key: 'azure', label: 'Azure OpenAI', Icon: Bot },
   { key: 'gemma', label: 'Gemma 4 · 26B-A4B', Icon: Bot },
   { key: 'qwen4', label: 'Qwen4 · 35B-A3B', Icon: Bot },
 ] as const
 
 export default function LlmPlaygrounds({ active }: { active: boolean }) {
-  const [selected, setSelected] = useState<LlmModel>('gemma')
+  const [selected, setSelected] = useState<LlmModel>('azure')
   const id = useId()
   return <div className="stack">
     <div className="page-tabs page-tabs-secondary" role="tablist" aria-label="LLM playgrounds" onKeyDown={event => {
@@ -48,7 +52,10 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
   const [answer, setAnswer] = useState('')
   const [metrics, setMetrics] = useState<LlmUsage & { elapsedMs: number }>()
 
-  const valid = !!prompt.trim()
+  const azure = model === 'azure'
+  const contextSize = azure ? 128_000 : model === 'gemma' ? 49_152 : 65_536
+  const validTokens = Number.isInteger(maxTokens) && maxTokens >= 1 && maxTokens <= contextSize
+  const valid = !!prompt.trim() && validTokens
   function generate() {
     void run('Generating text…', async signal => {
       setAnswer('')
@@ -69,11 +76,11 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
       {tab.headerActions}
     </div>
     <div className="card-body stack">
-      <p className="decision-description">Self-hosted {model === 'gemma' ? 'Google Gemma' : 'Alibaba Qwen4'} · Text generation with streaming responses. Each request starts a new conversation.</p>
+      <p className="decision-description">{azure ? 'Azure OpenAI' : model === 'gemma' ? 'Self-hosted Google Gemma' : 'Self-hosted Alibaba Qwen4'} · Text generation with streaming responses. Each request starts a new conversation.</p>
       <div className="playground-request-boundary">
         {tab.tabBar}
         <div className="stack playground-request-content" role="tabpanel" id={tab.panelId} aria-labelledby={tab.tabId}>
-          {configured === false && <span role="status">Configure the {label} endpoint and API key on the server to begin.</span>}
+          {configured === false && <span role="status">{azure ? 'Configure the Azure OpenAI chat deployment on the server to begin.' : `Configure the ${label} endpoint and API key on the server to begin.`}</span>}
           {error && <ErrorBanner message={error} />}
           <div className="decision-playground-grid">
             <div className="decision-panel">
@@ -83,19 +90,31 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
                     <Play size={14} />Generate</button>}
               </div>
               <fieldset className="llm-fields" disabled={busy}>
-                <div className="row">
-                  <label>Temperature<input type="number" value={temperature} step={0.1} min={0} max={2}
-                    onChange={e => setTemperature(Number(e.target.value))} /></label>
-                  <label>Max tokens<input type="number" value={maxTokens} min={1} max={4096}
-                    onChange={e => setMaxTokens(Number(e.target.value))} /></label>
+                <div className="llm-generation-settings">
+                  {!azure && <label>Temperature<input type="number" value={temperature} step={0.1} min={0} max={2}
+                    onChange={e => setTemperature(Number(e.target.value))} /></label>}
+                  <div className="llm-token-limit">
+                    <label>Max output tokens<input type="number" value={maxTokens || ''} min={1} max={contextSize} aria-invalid={!validTokens}
+                      onChange={e => setMaxTokens(Number(e.target.value))} /></label>
+                    <button type="button" onClick={() => setMaxTokens(contextSize)}>Use max</button>
+                  </div>
                 </div>
-                <label>System instructions<textarea rows={3} placeholder="Optional tone or response format"
-                  maxLength={4000} value={instructions} onChange={e => setInstructions(e.target.value)} /></label>
-                <label>Message
-                  <textarea rows={9} maxLength={16000} value={prompt}
-                    placeholder={model === 'gemma' ? 'Ask Gemma a question…' : 'Ask Qwen4 a question…'}
+                {!validTokens && <small role="alert">Enter a whole number from 1 to {contextSize.toLocaleString()}.</small>}
+                <label><span className="llm-field-heading">System instructions
+                  <small>{instructions.length.toLocaleString()} / {maxInstructions.toLocaleString()} characters</small>
+                </span>
+                  <textarea rows={5} placeholder="Optional tone or response format"
+                    maxLength={maxInstructions} value={instructions} onChange={e => setInstructions(e.target.value)} /></label>
+                <label><span className="llm-field-heading">Message
+                  <small>{prompt.length.toLocaleString()} / {maxMessage.toLocaleString()} characters</small>
+                </span>
+                  <textarea rows={12} maxLength={maxMessage} value={prompt}
+                    placeholder={azure ? 'Ask Azure OpenAI a question…' : model === 'gemma' ? 'Ask Gemma a question…' : 'Ask Qwen4 a question…'}
                     onChange={e => setPrompt(e.target.value)} />
                 </label>
+                <p className="decision-description">{azure
+                  ? 'Uses the configured Azure chat deployment and its default temperature. Reasoning tokens count toward the output limit.'
+                  : `Instructions, message and response share a ${contextSize.toLocaleString()}-token context window. Longer prompts leave less room for the response.`}</p>
               </fieldset>
             </div>
             <div className="decision-panel" aria-busy={busy}>

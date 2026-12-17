@@ -414,6 +414,15 @@ public static class DependencyInjection
                 : new AzureOpenAIClient(new Uri(options.Endpoint), new AzureKeyCredential(options.ApiKey!));
         });
         services.TryAddSingleton<GraphChatUsageRecorder>();
+        services.AddKeyedTransient<IChatClient>("llm-playground-azure", (sp, _) =>
+        {
+            var deployment = sp.GetRequiredService<IOptions<OpenAiOptions>>().Value.ChatDeployment;
+            var client = sp.GetRequiredService<AzureOpenAIClient>().GetChatClient(deployment).AsIChatClient();
+            var recorder = sp.GetRequiredService<GraphChatUsageRecorder>();
+            return new TrackedChatClient(client,
+                (usage, ct) => recorder.RecordAsync(deployment, "llm.playground", usage, ct),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<TrackedChatClient>>());
+        });
         services.AddTransient<IVideoDirector, VideoDirector>();
         services.AddKeyedSingleton<IVideoDirector>("gemma", (sp, _) =>
             LlmEndpoint.CreateDirector(sp.GetRequiredService<IConfiguration>(), "gemma"));

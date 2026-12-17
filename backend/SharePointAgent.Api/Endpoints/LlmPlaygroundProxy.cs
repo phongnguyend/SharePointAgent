@@ -32,7 +32,19 @@ internal static class LlmPlaygroundProxy
             return Results.Json(new { error }, statusCode: status is 400 or 413 or 429 ? status : 502);
         }
         http.Response.ContentType = ResponseType;
-        await response.Content.CopyToAsync(http.Response.Body, limit.Token);
+        // Long generations can stream for several minutes. Time out stalled streams only.
+        await using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
+        var buffer = new byte[8192];
+        while (true)
+        {
+            limit.CancelAfter(TimeSpan.FromSeconds(220));
+            var read = await stream.ReadAsync(buffer, limit.Token);
+            if (read == 0)
+            {
+                break;
+            }
+            await http.Response.Body.WriteAsync(buffer.AsMemory(0, read), limit.Token);
+        }
         return Results.Empty;
     }
 }

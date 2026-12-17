@@ -3,7 +3,7 @@ import { request, toError } from './http'
 
 const base = '/api/admin/llm-playground'
 
-export type LlmModel = 'gemma' | 'qwen4'
+export type LlmModel = 'azure' | 'gemma' | 'qwen4'
 export type LlmUsage = { inputTokens?: number; outputTokens?: number }
 
 export async function isLlmConfigured(model: LlmModel, signal: AbortSignal) {
@@ -45,6 +45,9 @@ export async function generateText(model: LlmModel, input: { prompt: string; ins
           return { usage, truncated }
         }
         const chunk = JSON.parse(data)
+        if (chunk.error) {
+          throw new Error(chunk.error === 'filtered' ? 'The response was blocked by the content filter.' : 'The response stream was interrupted.')
+        }
         // The final usage event can have no choices, even after a length stop.
         const inputTokens = chunk.usage?.prompt_tokens
         const outputTokens = chunk.usage?.completion_tokens
