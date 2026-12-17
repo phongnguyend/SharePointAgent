@@ -1,12 +1,14 @@
 using System.ClientModel;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using SharePointAgent.Infrastructure;
 
 namespace SharePointAgent.Api;
 
 internal static class AzureLlmPlayground
 {
-    internal static async Task<IResult> StreamAsync(HttpContext http, LlmPlaygroundEndpoints.ChatRequest input, CancellationToken ct)
+    internal static async Task<IResult> StreamAsync(HttpContext http, LlmPlaygroundEndpoints.ChatRequest input,
+        DirectorPrompt? storyboard, CancellationToken ct)
     {
         var client = http.RequestServices.GetKeyedService<IChatClient>("llm-playground-azure");
         if (client is null)
@@ -20,7 +22,7 @@ internal static class AzureLlmPlayground
         }
         messages.Add(new ChatMessage(ChatRole.User, input.Prompt!));
         // Reasoning deployments use their default sampling settings.
-        var options = new ChatOptions { MaxOutputTokens = input.MaxTokens };
+        var options = storyboard?.CreateOptions(input.MaxTokens) ?? new ChatOptions { MaxOutputTokens = input.MaxTokens };
         http.Response.ContentType = "text/event-stream";
         try
         {

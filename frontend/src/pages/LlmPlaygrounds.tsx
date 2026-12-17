@@ -1,6 +1,6 @@
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { Bot, Play, Square } from 'lucide-react'
-import { generateText, isLlmConfigured, type LlmModel, type LlmUsage } from '../api/llmPlaygroundClient'
+import { generateText, isLlmConfigured, type DirectorRequest, type LlmModel, type LlmUsage, type OpenDirectorRequest } from '../api/llmPlaygroundClient'
 import { PlaygroundRequestTabs, type PlaygroundRequestTab } from '../components/PlaygroundRequestTabs'
 import { ErrorBanner } from '../components/ui'
 import { useModelRequest } from './useModelRequest'
@@ -15,8 +15,13 @@ const tabs = [
   { key: 'qwen4', label: 'Qwen4 · 35B-A3B', Icon: Bot },
 ] as const
 
-export default function LlmPlaygrounds({ active }: { active: boolean }) {
+export default function LlmPlaygrounds({ active, ref }: { active: boolean; ref?: Ref<OpenDirectorRequest> }) {
   const [selected, setSelected] = useState<LlmModel>('azure')
+  const requests = useRef<Partial<Record<LlmModel, OpenDirectorRequest>>>({})
+  useImperativeHandle(ref, () => request => {
+    setSelected(request.director)
+    requests.current[request.director]?.(request)
+  }, [])
   const id = useId()
   return <div className="stack">
     <div className="page-tabs page-tabs-secondary" role="tablist" aria-label="LLM playgrounds" onKeyDown={event => {
@@ -35,20 +40,25 @@ export default function LlmPlaygrounds({ active }: { active: boolean }) {
         aria-controls={`${id}-${key}-panel`} aria-selected={selected === key} tabIndex={selected === key ? 0 : -1} onClick={() => setSelected(key)}><Icon size={15} />{label}</button>)}
     </div>
     {tabs.map(({ key, label }) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}`} hidden={selected !== key}>
-      <PlaygroundRequestTabs label={label} active={active && selected === key}>
-        {tab => <LlmRequest tab={tab} model={key} label={label} />}
+      <PlaygroundRequestTabs<DirectorRequest> label={label} active={active && selected === key} ref={open => {
+        requests.current[key] = open ?? undefined
+      }}>
+        {(tab, initial) => <LlmRequest tab={tab} model={key} label={label} initial={initial} />}
       </PlaygroundRequestTabs>
     </div>)}
   </div>
 }
 
-function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: LlmModel; label: string }) {
+function LlmRequest({ tab, model, label, initial }: {
+  tab: PlaygroundRequestTab; model: LlmModel; label: string; initial?: DirectorRequest
+}) {
   const check = useCallback((signal: AbortSignal) => isLlmConfigured(model, signal), [model])
   const { configured, busy, error, status, run, cancel } = useModelRequest(tab, check)
-  const [prompt, setPrompt] = useState('')
-  const [instructions, setInstructions] = useState('')
-  const [temperature, setTemperature] = useState(0.7)
-  const [maxTokens, setMaxTokens] = useState(1024)
+  const [prompt, setPrompt] = useState(initial?.brief ?? '')
+  const [instructions, setInstructions] = useState(initial?.systemPrompt ?? '')
+  const [temperature, setTemperature] = useState<number | undefined>(initial ? undefined : 0.7)
+  const [maxTokens, setMaxTokens] = useState(initial?.maxOutputTokens ?? 1024)
+  const [strict, setStrict] = useState(!!initial)
   const [answer, setAnswer] = useState('')
   const [metrics, setMetrics] = useState<LlmUsage & { elapsedMs: number }>()
 
@@ -61,7 +71,9 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
       setAnswer('')
       setMetrics(undefined)
       const start = performance.now()
-      const { usage, truncated } = await generateText(model, { prompt, instructions, temperature, maxTokens }, signal,
+      const { usage, truncated } = await generateText(model, {
+        prompt, instructions, temperature, maxTokens, storyboardEngine: strict ? initial?.engine : undefined,
+      }, signal,
         text => setAnswer(value => value + text))
       setMetrics({ ...usage, elapsedMs: performance.now() - start })
       if (truncated) {
@@ -90,9 +102,26 @@ function LlmRequest({ tab, model, label }: { tab: PlaygroundRequestTab; model: L
                     <Play size={14} />Generate</button>}
               </div>
               <fieldset className="llm-fields" disabled={busy}>
+                {initial && <div className="llm-storyboard">
+                  <div className="row spread">
+                    <strong>Video Studio · {initial.engine}</strong>
+                    <label><input type="checkbox" checked={strict} onChange={e => setStrict(e.target.checked)} />Strict JSON schema</label>
+                  </div>
+                  <p className="decision-description">Single request without automatic corrections. {strict
+                    ? 'The API enforces the original storyboard schema separately from your prompt edits.'
+                    : 'Only the prompt guides the output format.'}</p>
+                  <details>
+                    <summary>View original validation rules</summary>
+                    <pre>{initial.validationRules}</pre>
+                  </details>
+                  <details>
+                    <summary>View storyboard schema</summary>
+                    <pre>{JSON.stringify(initial.schema, null, 2)}</pre>
+                  </details>
+                </div>}
                 <div className="llm-generation-settings">
-                  {!azure && <label>Temperature<input type="number" value={temperature} step={0.1} min={0} max={2}
-                    onChange={e => setTemperature(Number(e.target.value))} /></label>}
+                  {!azure && <label>Temperature<input type="number" value={temperature ?? ''} placeholder="Model default" step={0.1} min={0} max={2}
+                    onChange={e => setTemperature(e.target.value === '' ? undefined : Number(e.target.value))} /></label>}
                   <div className="llm-token-limit">
                     <label>Max output tokens<input type="number" value={maxTokens || ''} min={1} max={contextSize} aria-invalid={!validTokens}
                       onChange={e => setMaxTokens(Number(e.target.value))} /></label>

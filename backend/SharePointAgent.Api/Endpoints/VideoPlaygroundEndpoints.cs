@@ -54,6 +54,15 @@ public static class VideoPlaygroundEndpoints
             })
         }));
 
+        group.MapGet("/studio/prompt", (string engine) =>
+        {
+            if (engine is not ("screens" or "wan21" or "self-forcing" or "ltx2"))
+            {
+                return Results.BadRequest(new { error = "Select a Studio engine." });
+            }
+            return Results.Ok(VideoDirector.BuildPrompt(engine));
+        });
+
         group.MapPost("/studio/plan", async (VideoBrief brief, HttpContext context, CancellationToken ct) =>
         {
             if (brief.Prompt is { Length: > 32000 })

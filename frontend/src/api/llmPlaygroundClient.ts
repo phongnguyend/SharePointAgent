@@ -4,6 +4,16 @@ import { request, toError } from './http'
 const base = '/api/admin/llm-playground'
 
 export type LlmModel = 'azure' | 'gemma' | 'qwen4'
+export type DirectorRequest = {
+  director: LlmModel
+  engine: string
+  brief: string
+  systemPrompt: string
+  validationRules: string
+  schema: object
+  maxOutputTokens: number
+}
+export type OpenDirectorRequest = (request: DirectorRequest) => void
 export type LlmUsage = { inputTokens?: number; outputTokens?: number }
 
 export async function isLlmConfigured(model: LlmModel, signal: AbortSignal) {
@@ -11,7 +21,9 @@ export async function isLlmConfigured(model: LlmModel, signal: AbortSignal) {
   return options[model]
 }
 
-export async function generateText(model: LlmModel, input: { prompt: string; instructions: string; maxTokens: number; temperature: number },
+export async function generateText(model: LlmModel, input: {
+  prompt: string; instructions: string; maxTokens: number; temperature?: number; storyboardEngine?: string
+},
   signal: AbortSignal, append: (text: string) => void) {
   const response = await authorizedFetch(API_BASE + base + '/' + model, {
     method: 'POST', body: JSON.stringify(input), signal, headers: { 'Content-Type': 'application/json' },

@@ -4,6 +4,7 @@ import { AudioLines, Clapperboard, Film, Radio, UserRound } from 'lucide-react'
 import PresentersPage from './PresentersPage'
 import TextToVideoPlaygroundPage from './TextToVideoPlaygroundPage'
 import VideoStudioPage from './VideoStudioPage'
+import type { OpenDirectorRequest } from '../api/llmPlaygroundClient'
 
 const tabs = [
   { key: 'wan21', label: 'Wan21', Icon: Film },
@@ -13,7 +14,7 @@ const tabs = [
   { key: 'studio', label: 'Video Studio', Icon: Clapperboard },
 ] as const
 
-export default function VideoPlaygroundsPage({ active }: { active: boolean }) {
+export default function VideoPlaygroundsPage({ active, openDirectorRequest }: { active: boolean; openDirectorRequest: OpenDirectorRequest }) {
   const [params, setParams] = useSearchParams()
   const id = useId()
   const video = params.get('video')
@@ -45,7 +46,7 @@ export default function VideoPlaygroundsPage({ active }: { active: boolean }) {
     </div>
     {tabs.map(({ key, label }) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`}
       aria-labelledby={`${id}-${key}`} hidden={selected !== key}>
-      {key === 'studio' ? <VideoStudioPage active={active && selected === key} />
+      {key === 'studio' ? <VideoStudioPage active={active && selected === key} openDirectorRequest={openDirectorRequest} />
         : key === 'presenters' ? <PresentersPage active={active && selected === key} />
         : <TextToVideoPlaygroundPage model={key} label={label} active={active && selected === key} />}
     </div>)}

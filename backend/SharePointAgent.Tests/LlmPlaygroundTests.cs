@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -63,6 +64,12 @@ public sealed class LlmPlaygroundTests
         Assert.True(configured!["gemma"]);
         Assert.True(configured["qwen4"]);
         Assert.True(configured["azure"]);
+        using var invalidEngine = await client.PostAsJsonAsync(Root + "/" + model,
+            new { prompt = "hello", maxTokens = 16_000, storyboardEngine = "unknown" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidEngine.StatusCode);
+        using var storyboard = await client.PostAsJsonAsync(Root + "/" + model,
+            new { prompt = "hello", instructions = "brief", maxTokens = 16_000, storyboardEngine = "self-forcing" });
+        Assert.Equal(HttpStatusCode.OK, storyboard.StatusCode);
         if (model == "azure")
         {
             var stream = await response.Content.ReadAsStringAsync();
@@ -89,7 +96,7 @@ public sealed class LlmPlaygroundTests
         Assert.Equal(HttpStatusCode.OK, maximum.StatusCode);
         using var excessive = await client.PostAsJsonAsync(Root + "/" + model, new { prompt = "hello", maxTokens = limit + 1 });
         Assert.Equal(HttpStatusCode.BadRequest, excessive.StatusCode);
-        Assert.Equal(3, handler.Calls);
+        Assert.Equal(4, handler.Calls);
     }
 
     [Fact]
@@ -114,7 +121,17 @@ public sealed class LlmPlaygroundTests
             ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             Assert.Equal(new[] { "brief", "hello" }, messages.Select(message => message.Text));
-            Assert.Equal(32, options!.MaxOutputTokens);
+            if (options!.MaxOutputTokens == 16_000)
+            {
+                var format = Assert.IsType<ChatResponseFormatJson>(options.ResponseFormat);
+                Assert.True(JsonElement.DeepEquals(VideoDirector.BuildPrompt("self-forcing").Schema, format.Schema!.Value));
+                Assert.Equal(true, options.AdditionalProperties!["strict"]);
+            }
+            else
+            {
+                Assert.Equal(32, options.MaxOutputTokens);
+                Assert.Null(options.ResponseFormat);
+            }
             Assert.Null(options.Temperature);
             await Task.Yield();
             yield return new ChatResponseUpdate(ChatRole.Assistant, "Hi");
@@ -145,6 +162,20 @@ public sealed class LlmPlaygroundTests
             Assert.Contains($"\"model\":\"{model}\"", await request.Content!.ReadAsStringAsync(ct));
             Assert.Contains("\"stream\":true", await request.Content!.ReadAsStringAsync(ct));
             Assert.Contains("\"stream_options\":{\"include_usage\":true}", await request.Content.ReadAsStringAsync(ct));
+            var payload = await request.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (payload.GetProperty("max_tokens").GetInt32() == 16_000)
+            {
+                var format = payload.GetProperty("response_format");
+                Assert.Equal("json_schema", format.GetProperty("type").GetString());
+                var schema = format.GetProperty("json_schema");
+                Assert.True(schema.GetProperty("strict").GetBoolean());
+                Assert.True(JsonElement.DeepEquals(VideoDirector.BuildPrompt("self-forcing").Schema, schema.GetProperty("schema")));
+                Assert.False(payload.TryGetProperty("temperature", out _));
+            }
+            else
+            {
+                Assert.False(payload.TryGetProperty("response_format", out _));
+            }
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("data: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream")

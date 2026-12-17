@@ -11,7 +11,8 @@ public static class LlmPlaygroundEndpoints
     // Allow six bytes per escaped UTF-16 code unit plus the JSON envelope.
     private const int MaxRequestBytes = 6 * (MaxInstructions + MaxMessage) + 4096;
 
-    public sealed record ChatRequest(string? Prompt, string? Instructions, int MaxTokens, double Temperature);
+    public sealed record ChatRequest(string? Prompt, string? Instructions, int MaxTokens, double? Temperature,
+        string? StoryboardEngine = null);
 
     public static void MapLlmPlaygroundEndpoints(this WebApplication app)
     {
@@ -54,9 +55,15 @@ public static class LlmPlaygroundEndpoints
         {
             return Results.BadRequest(new { error = "Check the prompt, instructions, temperature and token limit." });
         }
+        if (input.StoryboardEngine is not (null or "screens" or "wan21" or "self-forcing" or "ltx2"))
+        {
+            return Results.BadRequest(new { error = "Select a supported storyboard engine." });
+        }
+        // Resolve the same trusted schema as Studio, without accepting arbitrary client schemas.
+        var storyboard = input.StoryboardEngine is { } engine ? VideoDirector.BuildPrompt(engine) : null;
         if (model == "azure")
         {
-            return await AzureLlmPlayground.StreamAsync(http, input, ct);
+            return await AzureLlmPlayground.StreamAsync(http, input, storyboard, ct);
         }
         var messages = new List<object>();
         if (!string.IsNullOrWhiteSpace(input.Instructions))
@@ -64,15 +71,27 @@ public static class LlmPlaygroundEndpoints
             messages.Add(new { role = "system", content = input.Instructions });
         }
         messages.Add(new { role = "user", content = input.Prompt });
-        using var body = JsonContent.Create(new
+        var payload = new Dictionary<string, object>
         {
-            model,
-            messages,
-            stream = true,
-            stream_options = new { include_usage = true },
-            max_tokens = input.MaxTokens,
-            temperature = input.Temperature
-        });
+            ["model"] = model,
+            ["messages"] = messages,
+            ["stream"] = true,
+            ["stream_options"] = new { include_usage = true },
+            ["max_tokens"] = input.MaxTokens
+        };
+        if (input.Temperature is { } temperature)
+        {
+            payload["temperature"] = temperature;
+        }
+        if (storyboard is not null)
+        {
+            payload["response_format"] = new
+            {
+                type = "json_schema",
+                json_schema = new { name = nameof(StudioPlan), strict = true, schema = storyboard.Schema }
+            };
+        }
+        using var body = JsonContent.Create(payload);
         return await LlmPlaygroundProxy.Forward(http, model, body, ct);
     }
 }

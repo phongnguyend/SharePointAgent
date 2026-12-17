@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { FileText, LoaderCircle, Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { usePlaygroundMaximized } from './usePlaygroundMaximized'
 import './PlaygroundRequestTabs.css'
@@ -13,13 +13,14 @@ export type PlaygroundRequestTab = {
   onSummary: (id: number, title: string, running: boolean) => void
 }
 
-export function PlaygroundRequestTabs({ label, active, children }: {
-  label: string; active: boolean; children: (tab: PlaygroundRequestTab) => ReactNode
+export function PlaygroundRequestTabs<T = never>({ label, active, children, ref }: {
+  label: string; active: boolean; children: (tab: PlaygroundRequestTab, initial?: T) => ReactNode
+  ref?: Ref<(initial: T) => void>
 }) {
   const uid = useId()
   const container = useRef<HTMLDivElement>(null)
   const { fullscreen, toggleFullscreen } = usePlaygroundMaximized(active)
-  const [tabs, setTabs] = useState([{ id: 1, number: 1, title: 'Request 1', running: false }])
+  const [tabs, setTabs] = useState([{ id: 1, number: 1, title: 'Request 1', running: false, initial: undefined as T | undefined }])
   const [selected, setSelected] = useState(1)
   const sequence = useRef(1)
   const requestNumber = useRef(1)
@@ -32,11 +33,18 @@ export function PlaygroundRequestTabs({ label, active, children }: {
     button?.focus()
     button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
-  const create = () => {
+  const create = (initial?: T) => {
     const id = ++sequence.current
     const number = ++requestNumber.current
-    return { id, number, title: `Request ${number}`, running: false }
+    return { id, number, title: `Request ${number}`, running: false, initial }
   }
+  const open = (initial?: T) => {
+    const tab = create(initial)
+    setTabs(current => [...current, tab])
+    setSelected(tab.id)
+    focus()
+  }
+  useImperativeHandle(ref, () => open)
   const close = (id: number) => {
     const index = tabs.findIndex(tab => tab.id === id)
     const remaining = tabs.filter(tab => tab.id !== id)
@@ -84,16 +92,11 @@ export function PlaygroundRequestTabs({ label, active, children }: {
         <button type="button" className="ghost icon-only" aria-label={`Close ${tab.title}`} title={tab.running ? 'Close and cancel request' : 'Close request'} onClick={() => close(tab.id)}><X size={13} /></button>
       </div>)}
     </div>
-    <button type="button" className="ghost icon-only" aria-label="New request tab" title="New request tab" onClick={() => {
-      const tab = create()
-      setTabs(current => [...current, tab])
-      setSelected(tab.id)
-      focus()
-    }}><Plus size={17} /></button>
+    <button type="button" className="ghost icon-only" aria-label="New request tab" title="New request tab" onClick={() => open()}><Plus size={17} /></button>
 
   </div>
   return <div ref={container} className={`playground-request-container${fullscreen ? ' is-maximized' : ''}`}>{tabs.map(tab => <div key={tab.id} hidden={selected !== tab.id}>
     {children({ id: tab.id, active: active && selected === tab.id, tabBar: selected === tab.id ? bar : null, headerActions: selected === tab.id ? headerActions : null,
-      panelId: `${uid}-panel-${tab.id}`, tabId: `${uid}-tab-${tab.id}`, onSummary })}
+      panelId: `${uid}-panel-${tab.id}`, tabId: `${uid}-tab-${tab.id}`, onSummary }, tab.initial)}
   </div>)}</div>
 }

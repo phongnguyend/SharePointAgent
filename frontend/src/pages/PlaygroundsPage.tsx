@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
+import type { OpenDirectorRequest } from '../api/llmPlaygroundClient'
 import { useSearchParams } from 'react-router-dom'
 import { Bot, UserRound, BrainCircuit, Image, ListTree, FileText, ShieldCheck, Mic, Network, Globe, Video } from 'lucide-react'
 import HttpPlaygroundPage from './HttpPlaygroundPage'
@@ -28,6 +29,7 @@ const providers = [
 ] as const
 
 export default function PlaygroundsPage() {
+  const openRequest = useRef<OpenDirectorRequest>(null)
   const [params, setParams] = useSearchParams()
   const id = useId()
   const requested = params.get('provider') === 'graph-query' ? 'knowledge-graph' : params.get('provider')
@@ -75,12 +77,15 @@ export default function PlaygroundsPage() {
     {providers.map(({ key }) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`}
       aria-labelledby={`${id}-${key}`} hidden={selected !== key}>
       {key === 'knowledge-graph' ? <KnowledgeGraphPlaygroundsPage />
-        : key === 'llm' ? <LlmPlaygrounds active={selected === key} />
+        : key === 'llm' ? <LlmPlaygrounds active={selected === key} ref={openRequest} />
         : key === 'ai-avatar' ? <AiAvatarPlaygrounds active={selected === key} />
         : key === 'http' ? <HttpPlaygroundPage />
         : key === 'content-safety' ? <ContentSafetyPlaygroundPage active={selected === key} />
         : key === 'voice' ? <VoicePlaygroundsPage active={selected === key} />
-        : key === 'video' ? <VideoPlaygroundsPage active={selected === key} />
+        : key === 'video' ? <VideoPlaygroundsPage active={selected === key} openDirectorRequest={request => {
+          openRequest.current?.(request)
+          select('llm')
+        }} />
         : key === 'workspace'
         ? <WorkspacePlaygroundsPage active={selected === key} />
         : key === 'image'

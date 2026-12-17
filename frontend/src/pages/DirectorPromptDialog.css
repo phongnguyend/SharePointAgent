@@ -1,0 +1,24 @@
+.modal.director-prompt-dialog { width: min(900px, calc(100vw - 32px)); }
+.director-prompt-dialog .page-tabs button {
+  flex: 0 0 auto;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--text-secondary);
+}
+.director-prompt-dialog .page-tabs button[aria-pressed='true'] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.director-prompt-dialog pre {
+  margin: 0;
+  padding: 16px;
+  height: min(48dvh, 540px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}

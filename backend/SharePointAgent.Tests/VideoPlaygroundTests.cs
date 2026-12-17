@@ -29,7 +29,8 @@ public sealed class VideoPlaygroundTests
         await using var app = await CreateApp(role);
         using var client = app.GetTestClient();
         var path = "/api/admin/video-playground/wan21/jobs/" + Guid.NewGuid().ToString("N");
-        foreach (var route in new[] { "/api/admin/video-playground/options", path, path + "/content", path + "/stream" })
+        foreach (var route in new[] { "/api/admin/video-playground/options", "/api/admin/video-playground/studio/prompt?engine=screens",
+            path, path + "/content", path + "/stream" })
         {
             using var response = await client.GetAsync(route);
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -150,6 +151,34 @@ public sealed class VideoPlaygroundTests
     }
 
     [Fact]
+    public async Task StudioPreviewMatchesInitialDirectorRequestWithoutCallingModel()
+    {
+        var brief = new VideoBrief("Private content", "self-forcing");
+        var story = await new Director().PlanAsync(brief, default);
+        var chat = new PlanningChat(JsonSerializer.Serialize(story));
+        var director = new VideoDirector(chat);
+        await using var app = await CreateApp(AppRoles.GlobalAdmin, director: director);
+        using var client = app.GetTestClient();
+        const string path = "/api/admin/video-playground/studio/prompt?engine=";
+        using var invalid = await client.GetAsync(path + "unknown");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var response = await client.GetAsync(path + brief.Engine);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var preview = await response.Content.ReadFromJsonAsync<DirectorPrompt>();
+        Assert.Equal(0, chat.Calls);
+        await director.PlanAsync(brief, default);
+        Assert.Equal(chat.Instructions, preview!.SystemPrompt);
+        Assert.Equal(1, chat.Calls);
+        Assert.Contains(preview.ValidationRules, chat.Instructions);
+        Assert.Contains("48 and 64 characters", preview.ValidationRules);
+        Assert.Contains("15 digits total", preview.ValidationRules);
+        Assert.Contains("At least one pie value must be positive", preview.ValidationRules);
+        Assert.Equal(16_000, preview.MaxOutputTokens);
+        Assert.Contains(preview.Schema.GetRawText(), preview.SystemPrompt);
+        Assert.DoesNotContain(brief.Prompt!, preview.SystemPrompt);
+    }
+
+    [Fact]
     public async Task StudioUsesStructuredPlanningAndRejectsTruncatedResponses()
     {
         var brief = new VideoBrief("Two shots", "wan21");
@@ -267,7 +296,31 @@ public sealed class VideoPlaygroundTests
             : new OpenAI.Chat.ChatClient("gemma", new System.ClientModel.ApiKeyCredential("test"),
                 new OpenAI.OpenAIClientOptions { Transport = transport, Endpoint = new Uri("https://director.test/v1") });
         await new VideoDirector(client.AsIChatClient()).PlanAsync(brief, default);
-        AssertStrictSchema(handler.Format.GetProperty("json_schema").GetProperty("schema"));
+        var format = handler.Format.GetProperty("json_schema");
+        Assert.True(format.GetProperty("strict").GetBoolean());
+        var schema = format.GetProperty("schema");
+        AssertStrictSchema(schema);
+        Assert.Contains(StoryboardSchema.ForEngine("screens").GetRawText(), handler.Instructions);
+        var scene = schema.GetProperty("properties").GetProperty("scenes").GetProperty("items").GetProperty("properties");
+        var layout = scene.GetProperty("composition").GetProperty("properties");
+        Assert.Equal(new[] { "ocean", "forest", "plum" }, layout.GetProperty("theme").GetProperty("enum").Deserialize<string[]>());
+        var block = layout.GetProperty("blocks").GetProperty("items").GetProperty("properties");
+        Assert.Equal("array", block.GetProperty("entries").GetProperty("type").GetString());
+        Assert.Contains("dashboard", block.GetProperty("kind").GetProperty("enum").Deserialize<string[]>()!);
+        Assert.Equal(new[] { 1, 2, 3 }, block.GetProperty("row").GetProperty("enum").Deserialize<int[]>());
+    }
+
+    [Theory]
+    [InlineData("screens", 90, 91)]
+    [InlineData("wan21", 10, 60)]
+    [InlineData("ltx2", 30, 60)]
+    [InlineData("self-forcing", 60, 10)]
+    public void StoryboardConstrainsDurationByEngine(string engine, int allowed, int excluded)
+    {
+        var scene = StoryboardSchema.ForEngine(engine).GetProperty("properties").GetProperty("scenes").GetProperty("items");
+        var seconds = scene.GetProperty("properties").GetProperty("seconds").GetProperty("enum").Deserialize<int[]>()!;
+        Assert.Contains(allowed, seconds);
+        Assert.DoesNotContain(excluded, seconds);
     }
 
     [Fact]
@@ -282,6 +335,8 @@ public sealed class VideoPlaygroundTests
         Assert.True(VideoDirector.Valid(plan));
         Assert.Equal(2, handler.Calls);
         Assert.NotEqual("json_schema", handler.Format.GetProperty("type").GetString());
+        Assert.Contains(StoryboardRules.Instructions, handler.Instructions);
+        Assert.Contains(StoryboardSchema.ForEngine("screens").GetRawText(), handler.Instructions);
     }
 
     [Fact]
@@ -341,10 +396,13 @@ public sealed class VideoPlaygroundTests
 
         public JsonElement Format { get; private set; }
 
+        public string Instructions { get; private set; } = "";
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             Format = body.RootElement.GetProperty("response_format").Clone();
+            Instructions = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
             Calls++;
             if (rejection is not null)
             {

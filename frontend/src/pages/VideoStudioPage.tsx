@@ -1,7 +1,9 @@
 import { blockTextError, graphicError } from './screenGraphics'
 import { CompositionEditor } from './CompositionEditor'
 import { useEffect, useState } from 'react'
-import { Clapperboard, ListVideo, Sparkles } from 'lucide-react'
+import { Clapperboard, Eye, ListVideo, Sparkles } from 'lucide-react'
+import { DirectorPromptDialog } from './DirectorPromptDialog'
+import type { LlmModel, OpenDirectorRequest } from '../api/llmPlaygroundClient'
 import { getVideoOptions, type VideoModel } from '../api/videoPlaygroundClient'
 import { getSpeechOptions, type SpeechVoice } from '../api/speechPlaygroundClient'
 import { ErrorBanner } from '../components/ui'
@@ -11,14 +13,15 @@ import { adaptOutput, studioFps, studioFrames } from './studioPlan'
 
 const defaults = { prompt: '', frames: 33, steps: 30, seed: 42, negativePrompt: '' }
 
-export default function VideoStudioPage({ active }: { active: boolean }) {
-  const [director, setDirector] = useState('azure')
+export default function VideoStudioPage({ active, openDirectorRequest }: { active: boolean; openDirectorRequest: OpenDirectorRequest }) {
+  const [director, setDirector] = useState<LlmModel>('azure')
   const [model, setModel] = useState('screens')
   const [incoming, setIncoming] = useState<Scene[]>([])
   const [models, setModels] = useState<VideoModel[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [prompt, setPrompt] = useState('')
+  const [showPrompt, setShowPrompt] = useState(false)
   const [narration, setNarration] = useState('auto')
   const [presenter, setPresenter] = useState<Presenter>()
   const portraitModel = portraitPresenter(presenter)?.model
@@ -95,7 +98,7 @@ export default function VideoStudioPage({ active }: { active: boolean }) {
                   placeholder="Describe your video or paste a detailed brief. Include the audience, facts, style and target length."
                   onChange={event => setPrompt(event.target.value)} />
                 <fieldset className="video-settings" disabled={busy}>
-                  <label>Director<select value={director} onChange={e => setDirector(e.target.value)}>
+                  <label>Director<select value={director} onChange={e => setDirector(e.target.value as LlmModel)}>
                     <option value="azure">Azure OpenAI</option>
                     <option value="gemma">Gemma 4 · Self-hosted</option>
                     <option value="qwen4">Qwen4 35B · Self-hosted</option>
@@ -184,9 +187,12 @@ export default function VideoStudioPage({ active }: { active: boolean }) {
                 <button type="button" className="primary" disabled={busy || !ready || !prompt.trim() || (model !== 'screens' && !models.find(m => m.id === model)?.configured)}
                   onClick={() => plan(true)}><Sparkles size={15} />Generate video</button>
                 <button type="button" disabled={busy || !ready || !prompt.trim()} onClick={() => plan(false)}><ListVideo size={15} />Plan scenes</button>
+                <button type="button" aria-haspopup="dialog" onClick={() => setShowPrompt(true)}><Eye size={15} />View prompt</button>
               </>}
             </div>
           </div> }} />
+      {showPrompt && active && <DirectorPromptDialog engine={model} director={director} brief={prompt}
+        openDirectorRequest={openDirectorRequest} onClose={() => setShowPrompt(false)} />}
     </div>
   </section>
 }
